@@ -16,7 +16,12 @@ README.md
 
 Detailed instructions are in [Backend](backend/README.md), [Frontend](frontend/README.md), and [Development](DEVELOPMENT.md). The [docs index](docs/README.md) links to provider setup and release information.
 
-For a temporary free Render demo, see [Deployment](docs/DEPLOYMENT.md). The free database expires after 30 days; do not store important data there.
+## Live demo
+
+- Dashboard: [ai-voice-agents-crm-erp-dashboard.onrender.com](https://ai-voice-agents-crm-erp-dashboard.onrender.com)
+- API health: [ai-voice-agents-crm-erp-api.onrender.com/api/health](https://ai-voice-agents-crm-erp-api.onrender.com/api/health)
+
+The demo uses Render's free plans. See [Deployment](docs/DEPLOYMENT.md) for sign-in setup and service limits. The free database expires after 30 days; do not store important data there.
 
 ## Requirements
 
