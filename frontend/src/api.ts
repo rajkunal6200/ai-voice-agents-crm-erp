@@ -18,6 +18,12 @@ import type {
   UnansweredQuestion,
 } from "./types";
 
+const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL ?? "").replace(/\/+$/, "");
+
+function apiUrl(path: string): string {
+  return `${API_BASE_URL}${path}`;
+}
+
 export class ApiError extends Error {
 
 
@@ -33,7 +39,7 @@ export class ApiError extends Error {
 async function get<T>(path: string): Promise<T> {
   let response: Response;
   try {
-    response = await fetch(path, { credentials: "include" });
+    response = await fetch(apiUrl(path), { credentials: "include" });
   } catch {
 
 
@@ -48,7 +54,7 @@ async function get<T>(path: string): Promise<T> {
 async function mutate<T>(path: string, method: "POST" | "DELETE", body?: unknown): Promise<T> {
   let response: Response;
   try {
-    response = await fetch(path, {
+    response = await fetch(apiUrl(path), {
       method,
       credentials: "include",
       headers: body === undefined ? undefined : { "Content-Type": "application/json" },

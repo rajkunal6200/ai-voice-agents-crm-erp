@@ -26,8 +26,18 @@ from app.config import settings
 from app.observability.logging import configure_logging, get_logger
 
 log = get_logger(__name__)
+
+
+def _async_database_url(url: str) -> str:
+    if url.startswith("postgres://"):
+        return "postgresql+asyncpg://" + url.removeprefix("postgres://")
+    if url.startswith("postgresql://"):
+        return "postgresql+asyncpg://" + url.removeprefix("postgresql://")
+    return url
+
+
 engine: AsyncEngine = create_async_engine(
-    settings.database_url,
+    _async_database_url(settings.database_url),
     pool_pre_ping=True,
     pool_recycle=1800,
 )

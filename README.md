@@ -16,6 +16,8 @@ README.md
 
 Detailed instructions are in [Backend](backend/README.md), [Frontend](frontend/README.md), and [Development](DEVELOPMENT.md). The [docs index](docs/README.md) links to provider setup and release information.
 
+For a temporary free Render demo, see [Deployment](docs/DEPLOYMENT.md). The free database expires after 30 days; do not store important data there.
+
 ## Requirements
 
 - Python 3.11 or newer and `uv`
