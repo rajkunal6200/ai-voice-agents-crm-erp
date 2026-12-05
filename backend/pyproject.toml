@@ -1,0 +1,70 @@
+[project]
+name = "ai-voice-agents-crm-erp"
+version = "0.1.0"
+description = "Voice AI agents that automate CRM and ERP business processes over the phone."
+requires-python = ">=3.11"
+dependencies = [
+
+    "livekit-agents>=1.0",
+
+    "fastapi",
+    "uvicorn[standard]",
+
+    "httpx",
+    "pydantic>=2",
+    "pydantic-settings",
+
+    "asyncpg",
+    "sqlalchemy[asyncio]",
+
+    "structlog",
+    "sentry-sdk[fastapi]",
+    "python-dotenv",
+    "pgvector>=0.5.0",
+    "fastembed>=0.8.0",
+    "phonenumbers>=9.0.36",
+    "av>=14.0.0",
+    "pypdf>=5.0.0",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8",
+    "pytest-asyncio>=1.0",
+    "respx",
+    "ruff",
+    "mypy",
+]
+
+[tool.pytest.ini_options]
+
+asyncio_mode = "auto"
+
+
+
+asyncio_default_fixture_loop_scope = "session"
+asyncio_default_test_loop_scope = "session"
+
+pythonpath = ["."]
+testpaths = ["tests"]
+
+[tool.ruff]
+target-version = "py311"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "ASYNC"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/conftest.py" = ["E402"]
+"evals/run.py" = ["E402"]
+
+[tool.mypy]
+
+
+
+strict = true
+
+[[tool.mypy.overrides]]
+module = ["livekit.*"]
+ignore_missing_imports = true
