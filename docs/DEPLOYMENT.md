@@ -1,15 +1,14 @@
 # Deployment
 
-The repository includes a Render Blueprint for a temporary public demo. It creates a static dashboard, a FastAPI service, and a PostgreSQL database on free plans. The dashboard and API use separate public URLs; database and bootstrap credentials are entered in Render and are not stored in this repository.
+The repository includes a Render Blueprint for a temporary public demo. It creates a static dashboard, a FastAPI service, and a PostgreSQL database on free plans. The dashboard and API use separate public URLs. The Blueprint generates its bootstrap password in Render; it does not copy values from the local `.env` file.
 
 ## Deploy the demo
 
 1. Sign in to Render and choose **New > Blueprint**.
 2. Select `rajkunal6200/ai-voice-agents-crm-erp` on the `main` branch.
 3. Review the Blueprint resources. The API and database plans must remain **Free**.
-4. Enter a dashboard bootstrap email and a long, unique password when Render prompts for them.
-5. Create the Blueprint and wait for the API and dashboard builds to finish.
-6. Open `https://ai-voice-agents-crm-erp-dashboard.onrender.com` and sign in with the bootstrap credentials.
+4. Create the Blueprint and wait for the API and dashboard builds to finish. Render generates the bootstrap password; no local `.env` credentials are copied to Render.
+5. In the API service's Environment page, reveal `DASHBOARD_BOOTSTRAP_PASSWORD`. Sign in at `https://ai-voice-agents-crm-erp-dashboard.onrender.com` with `owner@example.com` and that generated password.
 
 The Blueprint initializes the schema and adds the sample ERP catalogue when the API starts. It does not configure LiveKit, telephony, HubSpot, calendar, WhatsApp, email, or SMS credentials.
 
