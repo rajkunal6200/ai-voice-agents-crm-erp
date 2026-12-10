@@ -14,7 +14,10 @@ log = get_logger(__name__)
 async def seed_successful_call() -> str:
     call_id = f"demo-{uuid.uuid4().hex[:8]}"
     await calls.start_call(
-        call_id=call_id, direction="inbound", from_number="+15551234567"
+        call_id=call_id,
+        direction="inbound",
+        from_number="+15551234567",
+        company_id="default",
     )
     await calls.attach_contact(call_id=call_id, hubspot_contact_id="101")
     timeline: list[tuple[str, str | None, dict[str, object], int | None]] = [
@@ -62,7 +65,10 @@ async def seed_failed_call() -> str:
     """A call where the CRM was down — the error feed needs something in it."""
     call_id = f"demo-{uuid.uuid4().hex[:8]}"
     await calls.start_call(
-        call_id=call_id, direction="outbound", to_number="+15559876543"
+        call_id=call_id,
+        direction="outbound",
+        to_number="+15559876543",
+        company_id="default",
     )
     await calls.record_event(
         call_id=call_id,

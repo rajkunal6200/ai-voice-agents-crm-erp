@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import type { Room } from "livekit-client";
 import { ApiError, api } from "./api";
-import type { AuditEvent, Call, CallEvent, Company, CustomerFeedback, DashboardUser, ErrorRow, HumanAgent, Order, Outcome, Product, Stats, UnansweredQuestion } from "./types";
+import type { AgentTestSnapshot, AuditEvent, Call, CallEvent, Company, CustomerFeedback, DashboardUser, HumanAgent, Order, Outcome, PhoneRoute, Product, Stats, UnansweredQuestion } from "./types";
 
 const POLL_MS = 5000;
 
@@ -127,10 +128,26 @@ function LoginPanel({
   onLogin: (user: DashboardUser) => void;
   initialError: string | null;
 }) {
+  const [mode, setMode] = useState<"login" | "signup">(() =>
+    window.location.pathname === "/signup" ? "signup" : "login",
+  );
+  const [otpSent, setOtpSent] = useState(false);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [code, setCode] = useState("");
+  const [workspaceName, setWorkspaceName] = useState("");
   const [error, setError] = useState<string | null>(initialError);
+  const [info, setInfo] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    function syncModeFromPath() {
+      setMode(window.location.pathname === "/signup" ? "signup" : "login");
+      setOtpSent(false);
+      setCode("");
+    }
+    window.addEventListener("popstate", syncModeFromPath);
+    return () => window.removeEventListener("popstate", syncModeFromPath);
+  }, []);
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setBusy(true);
@@ -142,18 +159,77 @@ function LoginPanel({
       setError(err instanceof Error ? err.message : "Could not sign in.");
     } finally { setBusy(false); }
   }
+  async function requestCode() {
+    setBusy(true);
+    setError(null);
+    setInfo(null);
+    try {
+      const result = await api.requestSignupOtp(email);
+      setOtpSent(true);
+      setInfo(result.message);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not send a verification code.");
+    } finally { setBusy(false); }
+  }
+  async function sendCode(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    await requestCode();
+  }
+  async function finishSignup(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      const result = await api.signup(email, code, password, workspaceName);
+      window.history.replaceState({}, "", "/");
+      onLogin(result.user);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not create your account.");
+    } finally { setBusy(false); }
+  }
+  function switchMode(nextMode: "login" | "signup") {
+    window.history.pushState({}, "", nextMode === "signup" ? "/signup" : "/");
+    setMode(nextMode);
+    setError(null);
+    setInfo(null);
+    setOtpSent(false);
+    setCode("");
+  }
   return (
     <main className="auth-shell">
-      <form className="auth-card" onSubmit={(event) => void submit(event)}>
+      {mode === "login" ? <form className="auth-card" onSubmit={(event) => void submit(event)}>
         <span className="eyebrow">Private operations workspace</span>
         <h1>Agent Operations</h1>
         <p>Sign in with your dashboard account.</p>
-        <p className="help-copy">On first setup, configure <code>DASHBOARD_BOOTSTRAP_EMAIL</code> and a long <code>DASHBOARD_BOOTSTRAP_PASSWORD</code> in <code>.env</code>, then restart the API.</p>
-        {error ? <p className="state error">{error}{error.includes("Sign in required") ? " Set DASHBOARD_BOOTSTRAP_EMAIL and DASHBOARD_BOOTSTRAP_PASSWORD in .env, then restart the API." : ""}</p> : null}
+        <p className="help-copy">Sign in with the email and password for your dashboard account.</p>
+        {error ? <p className="state error">{error}</p> : null}
         <label>Email<input type="email" autoComplete="username" value={email} onChange={(event) => setEmail(event.target.value)} required /></label>
         <label>Password<input type="password" autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} required /></label>
         <button className="primary-button" disabled={busy}>{busy ? "Signing in…" : "Sign in"}</button>
-      </form>
+        <p className="auth-switch">New here? <button type="button" onClick={() => switchMode("signup")}>Create an account</button></p>
+      </form> : <>
+        {!otpSent ? <form className="auth-card" onSubmit={(event) => void sendCode(event)}>
+          <span className="eyebrow">Private operations workspace</span>
+          <h1>Create your account</h1>
+          <p>Your workspace and dashboard data will be private to your account.</p>
+          {error ? <p className="state error">{error}</p> : null}
+          <label>Email<input type="email" autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} maxLength={254} required /></label>
+          <button className="primary-button" disabled={busy}>{busy ? "Sending code…" : "Email me a code"}</button>
+          <p className="help-copy">We’ll email you a six-digit verification code. Check your spam folder if it doesn’t arrive.</p>
+          <p className="auth-switch">Already have an account? <button type="button" onClick={() => switchMode("login")}>Sign in</button></p>
+        </form> : <form className="auth-card" onSubmit={(event) => void finishSignup(event)}>
+          <span className="eyebrow">Email verification</span>
+          <h1>Finish signup</h1>
+          <p>Enter the six-digit code sent to <strong>{email}</strong>.</p>
+          {error ? <p className="state error">{error}</p> : null}
+          {info ? <p className="auth-info">{info}</p> : null}
+          <label>Verification code<input type="text" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} value={code} onChange={(event) => setCode(event.target.value.replace(/\D/g, "").slice(0, 6))} required /></label>
+          <label>Workspace name<input type="text" autoComplete="organization" maxLength={120} value={workspaceName} onChange={(event) => setWorkspaceName(event.target.value)} required /></label>
+          <label>Password<input type="password" autoComplete="new-password" minLength={12} maxLength={128} value={password} onChange={(event) => setPassword(event.target.value)} required /><span className="field-hint">Use at least 12 characters.</span></label>
+          <button className="primary-button" disabled={busy || code.length !== 6}>{busy ? "Creating workspace…" : "Create account"}</button>
+          <p className="auth-switch"><button type="button" disabled={busy} onClick={() => void requestCode()}>Resend code</button> · <button type="button" disabled={busy} onClick={() => { setOtpSent(false); setCode(""); setError(null); setInfo(null); }}>Change email</button></p>
+        </form>}
+      </>}
     </main>
   );
 }
@@ -167,7 +243,6 @@ function DashboardApp({
 }) {
   const [stats, setStats] = useState<Stats | null>(null);
   const [calls, setCalls] = useState<Call[]>([]);
-  const [errors, setErrors] = useState<ErrorRow[]>([]);
   const [selected, setSelected] = useState<string | null>(null);
   const [events, setEvents] = useState<CallEvent[]>([]);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -180,15 +255,13 @@ function DashboardApp({
 
   const refresh = useCallback(async () => {
     try {
-      const [s, c, e, companyRows] = await Promise.all([
+      const [s, c, companyRows] = await Promise.all([
         api.stats(selectedCompany),
         api.calls(selectedCompany),
-        api.errors(selectedCompany),
         api.companies(),
       ]);
       setStats(s);
       setCalls(c);
-      setErrors(e);
       setCompanies(companyRows);
       setLoadError(null);
       setSelected((current) =>
@@ -275,9 +348,6 @@ function DashboardApp({
       {loadError ? (
         <p className="state error">
           {loadError}
-          {loadError === "Can't reach the API. Is the server running?" ? (
-            <> From <code>backend/</code>, start it with <code>uv run uvicorn app.main:app --reload</code>.</>
-          ) : null}
         </p>
       ) : null}
 
@@ -289,7 +359,7 @@ function DashboardApp({
               <h2 className="pane-title">Calls</h2>
               {calls.length === 0 && !loadError ? (
                 <p className="state">
-                  No calls yet. From <code>backend/</code>, seed one with <code>uv run python -m scripts.seed_demo_call</code>.
+                  No calls yet. New calls will appear here.
                 </p>
               ) : (
                 <ul className="call-list">
@@ -304,12 +374,6 @@ function DashboardApp({
                         <span className="line-1">
                           <span className="who">{who(call)}</span>
                           <span className="when">{relativeTime(call.started_at)}</span>
-                        </span>
-                        <span className="line-1" style={{ marginTop: 2 }}>
-                          <span className="when">
-                            {phoneNumber(call)}
-                            {numberChangedSince(call) ? ` · now ${call.crm_phone}` : ""}
-                          </span>
                         </span>
                         <span className="line-1" style={{ marginTop: 6 }}>
                           <span style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
@@ -333,25 +397,6 @@ function DashboardApp({
               <CallDetail call={current} events={events} />
             </section>
           </div>
-          <section className="errors">
-            <h2 className="pane-title">Recent errors</h2>
-            {errors.length === 0 ? (
-              <p className="state">No errors recorded.</p>
-            ) : (
-              errors.map((row) => (
-                <div className="error-row" key={row.id}>
-                  <span className="type">{String(row.payload.type ?? "Error")}</span>
-                  <span className="reason">
-                    {String(row.payload.reason ?? "")} {row.name ? `· ${row.name}` : ""}
-                  </span>
-                  <button type="button" className="call-link" onClick={() => setSelected(row.call_id)}>
-                    {row.call_id}
-                  </button>
-                  <span style={{ color: "var(--ink-faint)" }}>{clockTime(row.created_at)}</span>
-                </div>
-              ))
-            )}
-          </section>
         </>
       ) : null}
       {view === "knowledge" ? <KnowledgePanel companyId={selectedCompany} onNotice={setNotice} readOnly={!canManage} canResolve={user.role !== "auditor"} /> : null}
@@ -530,24 +575,16 @@ function PasswordPanel({ onClose, onChanged }: { onClose: () => void; onChanged:
 }
 
 function Figures({ stats }: { stats: Stats | null }) {
-  const items: { label: string; value: string; tone?: string }[] = stats
+  const items: { label: string; value: string; tone?: string; detail?: string }[] = stats
     ? [
-        { label: "Calls · 24h", value: String(stats.calls_24h) },
-        { label: "Calls · 30d", value: String(stats.calls_30d) },
-        { label: "Bookings · 30d", value: String(stats.bookings_30d) },
+        { label: "Calls 24h", value: String(stats.calls_24h) },
+        { label: "Calls 30d", value: String(stats.calls_30d) },
+        { label: "Bookings", value: String(stats.bookings_30d), detail: "Last 30 days" },
         { label: "Upcoming", value: String(stats.upcoming_appointments) },
-        { label: "Orders · 30d", value: String(stats.orders_30d) },
-        { label: "Sales · 30d", value: `$${(stats.sales_cents_30d / 100).toLocaleString([], { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` },
-        { label: "No-shows · 30d", value: String(stats.no_shows_30d), tone: stats.no_shows_30d > 0 ? "is-alert" : "" },
+        { label: "Orders", value: String(stats.orders_30d), detail: "Last 30 days" },
+        { label: "Sales", value: `$${(stats.sales_cents_30d / 100).toLocaleString([], { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`, detail: "Last 30 days" },
         { label: "Open follow-ups", value: String(stats.open_escalations + stats.unresolved_conversations), tone: stats.open_escalations + stats.unresolved_conversations > 0 ? "is-alert" : "" },
-        { label: "Knowledge gaps", value: String(stats.unanswered_questions_open), tone: stats.unanswered_questions_open > 0 ? "is-alert" : "" },
-        { label: "Satisfaction · 30d", value: stats.feedback_30d ? `${Number(stats.average_satisfaction_30d).toFixed(1)} / 5` : "No ratings" },
-        { label: "Live now", value: String(stats.active_calls), tone: stats.active_calls > 0 ? "is-live" : "" },
-        { label: "Failed", value: String(stats.failed_calls), tone: stats.failed_calls > 0 ? "is-alert" : "" },
-        { label: "Errors · 24h", value: String(stats.errors_24h), tone: stats.errors_24h > 0 ? "is-alert" : "" },
-        { label: "Turn p95", value: `${(stats.p95_turn_latency_ms / 1000).toFixed(1)}s` },
-        { label: "Turn mean", value: `${(stats.avg_turn_latency_ms / 1000).toFixed(1)}s` },
-        { label: "Tool p95", value: `${stats.p95_tool_latency_ms}ms` },
+        { label: "Satisfaction", value: stats.feedback_30d ? `${Number(stats.average_satisfaction_30d).toFixed(1)} / 5` : "No ratings", detail: `Live now: ${stats.active_calls}`, tone: stats.active_calls > 0 ? "is-live" : "" },
       ]
     : [];
 
@@ -556,7 +593,7 @@ function Figures({ stats }: { stats: Stats | null }) {
       {items.map((item) => (
         <div className={`figure ${item.tone ?? ""}`} key={item.label}>
           <div className="value">{item.value}</div>
-          <div className="label">{item.label}</div>
+          <div className="label">{item.label}{item.detail ? ` · ${item.detail}` : ""}</div>
         </div>
       ))}
     </div>
@@ -633,7 +670,7 @@ function HumanAvailabilityPanel({ companyId, canManage }: { companyId: string; c
       {error ? <p className="state error">{error}</p> : null}
       {canManage ? <form className="editor-form team-form" onSubmit={(event) => void add(event)}>
         <label>Name<input value={name} onChange={(event) => setName(event.target.value)} maxLength={120} required /></label>
-        <label>Phone<input type="tel" value={phone} onChange={(event) => setPhone(event.target.value)} placeholder="+14155550123" required /></label>
+        <label>Phone<input type="tel" value={phone} onChange={(event) => setPhone(event.target.value)} placeholder="+1 415 555 0199" required /></label>
         <label>Email for alerts<input type="email" value={email} onChange={(event) => setEmail(event.target.value)} /></label>
         <button className="primary-button" disabled={busy}>{busy ? "Adding…" : "Add staff member"}</button>
       </form> : null}
@@ -735,9 +772,9 @@ function KnowledgePanel({
       setTitle("");
       setBody("");
       await refresh();
-      onNotice("Knowledge document indexed for this company.");
+      onNotice("Document added to this company's knowledge base.");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not index document.");
+      setError(err instanceof Error ? err.message : "Could not add document.");
     } finally {
       setBusy(false);
     }
@@ -780,12 +817,12 @@ function KnowledgePanel({
       {!readOnly ? <form className="editor-form" onSubmit={(event) => void save(event)}>
         <label>Document title<input value={title} onChange={(event) => setTitle(event.target.value)} required maxLength={160} /></label>
         <label>Company information<textarea value={body} onChange={(event) => setBody(event.target.value)} required rows={6} /></label>
-        <button className="primary-button" disabled={busy}>{busy ? "Indexing…" : "Add to knowledge base"}</button>
+          <button className="primary-button" disabled={busy}>{busy ? "Adding…" : "Add to knowledge base"}</button>
       </form> : null}
       <div className="document-list">
         {documents.length === 0 ? <p className="state">No company documents yet.</p> : documents.map((document) => (
           <article className="document-row" key={document.id}>
-            <div><h3>{document.title}</h3><p>{document.body}</p><small>Indexed {relativeTime(document.indexed_at)}</small></div>
+            <div><h3>{document.title}</h3><p>{document.body}</p><small>Added {relativeTime(document.indexed_at)}</small></div>
             {!readOnly ? <button className="quiet-button danger-text" type="button" onClick={() => void remove(document.id)}>Remove</button> : null}
           </article>
         ))}
@@ -1050,7 +1087,7 @@ function AuditPanel({ companyId }: { companyId: string }) {
   return (
     <section className="workspace-panel">
       <div className="section-heading"><div><span className="eyebrow">Owner and manager activity</span><h2>Audit log</h2></div><span className="count-badge">{events.length} recent changes</span></div>
-      <p className="help-copy">Dashboard write actions and route-level results are recorded without storing request bodies, passwords, or message contents.</p>
+      <p className="help-copy">Dashboard changes are recorded for review. Passwords and message contents are never included.</p>
       {error ? <p className="state error">{error}</p> : null}
       {events.length === 0 ? <p className="state">No dashboard changes have been recorded yet.</p> : <div className="table-wrap"><table><thead><tr><th>When</th><th>Who</th><th>Action</th><th>Target</th><th>Result</th></tr></thead><tbody>
         {events.map((event) => <tr key={event.id}><td>{relativeTime(event.created_at)}</td><td>{event.actor_email}</td><td>{event.action}</td><td>{event.path}</td><td><span className={`tag ${event.status_code >= 400 ? "failed" : "dir"}`}>{event.status_code}</span></td></tr>)}
@@ -1079,9 +1116,31 @@ function CompanyPanel({
   });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [phoneRoutes, setPhoneRoutes] = useState<PhoneRoute[]>([]);
+  const [routeNumber, setRouteNumber] = useState("");
+  const [routeBusy, setRouteBusy] = useState(false);
+  const [routeError, setRouteError] = useState<string | null>(null);
+  const [routeNotice, setRouteNotice] = useState<string | null>(null);
   const [templateId, setTemplateId] = useState("");
   const companyCalendars = calendarText(company);
   const companyLanguages = company?.languages.join(", ") ?? "en, hi";
+  const settingsSaved = Boolean(company)
+    && form.id === company?.id
+    && form.name.trim() === company?.name
+    && form.slug.trim() === company?.slug
+    && form.industry === company?.industry
+    && (form.phone_number.trim() || null) === company?.phone_number
+    && (form.whatsapp_number.trim() || null) === company?.whatsapp_number
+    && (form.whatsapp_phone_number_id.trim() || null) === company?.whatsapp_phone_number_id
+    && form.google_calendars === companyCalendars
+    && (form.appointment_location.trim() || null) === company?.appointment_location
+    && (form.meeting_url.trim() || null) === company?.meeting_url
+    && form.timezone.trim() === company?.timezone
+    && form.languages.split(",").map((language) => language.trim()).filter(Boolean).join(",") === company?.languages.join(",")
+    && (form.greeting || null) === company?.greeting
+    && form.instructions === company?.instructions
+    && (form.escalation_phone.trim() || null) === company?.escalation_phone
+    && (form.escalation_email.trim() || null) === company?.escalation_email;
   useEffect(() => {
     setForm({
       id: company?.id ?? "", name: company?.name ?? "", slug: company?.slug ?? "",
@@ -1113,6 +1172,19 @@ function CompanyPanel({
     company?.escalation_phone,
     company?.escalation_email,
   ]);
+  useEffect(() => {
+    let cancelled = false;
+    if (!company?.id) {
+      setPhoneRoutes([]);
+      return;
+    }
+    void api.phoneRoutes(company.id)
+      .then((rows) => !cancelled && setPhoneRoutes(rows))
+      .catch((err: unknown) => {
+        if (!cancelled) setRouteError(err instanceof Error ? err.message : "Could not load phone routes.");
+      });
+    return () => { cancelled = true; };
+  }, [company?.id]);
   function update(key: keyof typeof form, value: string) {
     setForm((current) => ({ ...current, [key]: value }));
   }
@@ -1177,34 +1249,286 @@ function CompanyPanel({
     } catch (err) { setError(err instanceof Error ? err.message : "Could not save company."); }
     finally { setBusy(false); }
   }
+  async function addPhoneRoute(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!company?.id) return;
+    setRouteBusy(true);
+    setRouteError(null);
+    setRouteNotice(null);
+    try {
+      const route = await api.addPhoneRoute(company.id, routeNumber);
+      setPhoneRoutes((current) => current.some((item) => item.id === route.id)
+        ? current
+        : [...current, route].sort((a, b) => a.phone_number.localeCompare(b.phone_number)));
+      setRouteNumber("");
+      setRouteNotice(`${route.phone_number} is routed to ${company.name}.`);
+    } catch (err) {
+      setRouteError(err instanceof Error ? err.message : "Could not configure this phone number.");
+    } finally { setRouteBusy(false); }
+  }
+  async function removePhoneRoute(route: PhoneRoute) {
+    if (!company?.id || !route.removable) return;
+    if (!window.confirm(`Remove ${route.phone_number}? Inbound calls to this number will stop.`)) return;
+    setRouteBusy(true);
+    setRouteError(null);
+    setRouteNotice(null);
+    try {
+      await api.removePhoneRoute(company.id, route.id);
+      setPhoneRoutes((current) => current.filter((item) => item.id !== route.id));
+      setRouteNotice(`${route.phone_number} was removed.`);
+    } catch (err) {
+      setRouteError(err instanceof Error ? err.message : "Could not remove this phone number.");
+    } finally { setRouteBusy(false); }
+  }
   return (
     <section className="workspace-panel">
-      <div className="section-heading"><div><span className="eyebrow">Tenant profile and routing</span><h2>{company ? `Configure ${company.name}` : "Create a company"}</h2></div></div>
-      <p className="help-copy">Each company has its own greeting, instructions, language list, knowledge base, appointment slots, conversation history, and escalation contacts. Add a separate phone dispatch with <code>scripts.setup_telephony --inbound &lt;number&gt; --company-id &lt;id&gt;</code>.</p>
-      <p className="integration-status"><strong>HubSpot CRM:</strong> {company?.crm_configured ? "Connected for this company." : "Not connected."} Set <code>HUBSPOT_COMPANY_TOKENS_JSON</code> in the server environment to connect a private app token for this company; the token is never stored in the company record.</p>
+      <div className="section-heading"><div><span className="eyebrow">Company details and phone setup</span><h2>{company ? `Configure ${company.name}` : "Create a company"}</h2></div></div>
+      <p className="help-copy">Each company has its own greeting, instructions, languages, knowledge base, appointment slots, conversation history, and escalation contacts. Save company settings, then add inbound numbers below to route calls for this company.</p>
+      <p className="integration-status"><strong>HubSpot CRM:</strong> {company?.crm_configured ? "Connected for this company." : "Not connected for this company."}</p>
       {error ? <p className="state error">{error}</p> : null}
       <form className="editor-form company-form" onSubmit={(event) => void save(event)}>
         <label>Company ID<input value={form.id} onChange={(event) => update("id", event.target.value)} required pattern="[a-zA-Z0-9_-]+" disabled={Boolean(company)} /></label>
         <label>Company name<input value={form.name} onChange={(event) => update("name", event.target.value)} required /></label>
-        <label>URL slug<input value={form.slug} onChange={(event) => update("slug", event.target.value)} required /></label>
+        <label>Company web address<input value={form.slug} onChange={(event) => update("slug", event.target.value)} required /></label>
         <label>Industry<input value={form.industry} onChange={(event) => update("industry", event.target.value)} /></label>
         <div className="template-picker"><label>Industry starter<select value={templateId} onChange={(event) => setTemplateId(event.target.value)}><option value="">Choose a starter…</option>{INDUSTRY_TEMPLATES.map((template) => <option key={template.id} value={template.id}>{template.label}</option>)}</select></label><button className="quiet-button" type="button" disabled={!templateId} onClick={addIndustryTemplate}>Add starter rules</button><small>Starter rules are generic. Add the company's verified policies and approved procedures to its knowledge base.</small></div>
-        <label>Phone number (E.164)<input value={form.phone_number} onChange={(event) => update("phone_number", event.target.value)} placeholder="+14155550123" /></label>
+        <label>Business phone number<input type="tel" autoComplete="tel" value={form.phone_number} onChange={(event) => update("phone_number", event.target.value)} placeholder="+1 415 555 0199" /></label>
         <label>WhatsApp business number<input value={form.whatsapp_number} onChange={(event) => update("whatsapp_number", event.target.value)} /></label>
         <label>WhatsApp phone number ID<input value={form.whatsapp_phone_number_id} onChange={(event) => update("whatsapp_phone_number_id", event.target.value)} /></label>
-        <p className="full-field help-copy">Auto-replies use the company's verified information, handle appointment booking, and send customer follow-ups. Configure the Meta webhook and access token on the server.</p>
-        <label className="full-field">Staff calendars<textarea value={form.google_calendars} onChange={(event) => update("google_calendars", event.target.value)} rows={5} placeholder={"Front desk | team@example.com | days=Mon,Tue,Wed,Thu,Fri | hours=09:00-17:00\nDr. Rao | primary calendar ID | days=Mon,Tue,Wed,Thu,Fri | hours=10:00-18:00"} /><small>One per line: name | Calendar ID | days=Mon,Tue,… | hours=09:00-17:00. Hours use the company's timezone.</small></label>
+        <p className="full-field help-copy">Auto-replies use your company’s verified information to answer questions, handle appointment bookings, and send customer follow-ups. An active WhatsApp Business connection is required.</p>
+        <label className="full-field">Staff calendars<textarea value={form.google_calendars} onChange={(event) => update("google_calendars", event.target.value)} rows={5} placeholder={"Front desk | team@example.com | days=Mon,Tue,Wed,Thu,Fri | hours=09:00-17:00\nDr. Rao | primary calendar ID | days=Mon,Tue,Wed,Thu,Fri | hours=10:00-18:00"} /><small>Add one person per line: name | calendar name or ID | working days | hours. Times use the company’s timezone.</small></label>
         <label>Appointment address<input value={form.appointment_location} onChange={(event) => update("appointment_location", event.target.value)} placeholder="Office address or branch" /></label>
         <label>Meeting link<input type="url" value={form.meeting_url} onChange={(event) => update("meeting_url", event.target.value)} placeholder="https://meet.example.com/…" /></label>
         <label>Business timezone<input value={form.timezone} onChange={(event) => update("timezone", event.target.value)} placeholder="Asia/Kolkata" required /></label>
-        <label>Language codes<input value={form.languages} onChange={(event) => update("languages", event.target.value)} placeholder="en, hi, ta" /></label>
+        <label>Languages<input value={form.languages} onChange={(event) => update("languages", event.target.value)} placeholder="en, hi, ta" /><small>Enter language codes separated by commas, such as en for English or hi for Hindi.</small></label>
         <label>Greeting<input value={form.greeting} onChange={(event) => update("greeting", event.target.value)} /></label>
         <label>Escalation phone<input value={form.escalation_phone} onChange={(event) => update("escalation_phone", event.target.value)} /></label>
-        <label>Admin status email<input type="email" value={form.escalation_email} onChange={(event) => update("escalation_email", event.target.value)} /></label>
-        <p className="full-field help-copy">Appointment bookings and appointment, order payment, and escalation status changes are emailed here. Configure the server email bridge or Gmail SMTP to deliver them.</p>
+        <label>Email for booking and status updates<input type="email" value={form.escalation_email} onChange={(event) => update("escalation_email", event.target.value)} /></label>
+        <p className="full-field help-copy">Appointment bookings, order payment updates, and escalations are emailed here when email notifications are available.</p>
         <label className="full-field">Agent instructions<textarea value={form.instructions} onChange={(event) => update("instructions", event.target.value)} rows={5} placeholder="Policies, tone, services, things the agent must always or never do…" /></label>
         <div className="full-field form-actions"><button className="primary-button" disabled={busy}>{busy ? "Saving…" : "Save company settings"}</button><span>Use the knowledge base tab for verified facts the agent should cite.</span></div>
       </form>
+      {company ? <AgentTestPanel companyId={company.id} disabled={busy || !settingsSaved} /> : null}
+      {company ? <section className="phone-route-panel">
+        <div className="section-heading"><div><span className="eyebrow">LiveKit inbound calling</span><h3>Phone numbers</h3></div><span className="count-badge">{phoneRoutes.length} configured</span></div>
+        <div className="phone-setup-guide">
+          <h4>Connect your phone number (about 2 minutes)</h4>
+          <ol>
+            <li><strong>Buy a number:</strong> Sign in to your <strong>Twilio</strong> (or Telnyx) account and buy a local phone number, such as <code>+1</code> for the US or <code>+44</code> for the UK.</li>
+            <li><strong>Connect it to LiveKit:</strong> In Twilio, open <strong>Elastic SIP Trunks</strong> and create a trunk. Paste your LiveKit SIP address into the Origination URI field. Find it in LiveKit Project Settings; it looks like <code>sip:your-project.sip.livekit.cloud</code>. Then assign your new phone number to the trunk.</li>
+            <li><strong>Add your number here:</strong> Enter the full phone number, including its country code (for example, <code>+14155550199</code>), then click <strong>Add Route</strong>. Numbers from other countries are supported too.</li>
+          </ol>
+        </div>
+        {routeError ? <p className="state error">{routeError}</p> : null}
+        {routeNotice ? <p className="auth-info">{routeNotice}</p> : null}
+        <form className="phone-route-form" onSubmit={(event) => void addPhoneRoute(event)}>
+          <label>Phone number with country code<input type="tel" autoComplete="tel" inputMode="tel" value={routeNumber} onChange={(event) => setRouteNumber(event.target.value)} placeholder="+1 415 555 0199" required /></label>
+          <button className="primary-button" disabled={routeBusy || !routeNumber.trim()}>{routeBusy ? "Configuring…" : "Add Route"}</button>
+        </form>
+        {phoneRoutes.length ? <div className="phone-route-list">{phoneRoutes.map((route) => <div className="phone-route-row" key={route.id}><span><strong>{route.phone_number}</strong><small>{route.removable ? "Managed from this dashboard" : "Existing LiveKit route"}</small></span>{route.removable ? <button className="quiet-button" type="button" disabled={routeBusy} onClick={() => void removePhoneRoute(route)}>Remove</button> : null}</div>)}</div> : <p className="state">No inbound phone numbers configured for this workspace.</p>}
+      </section> : <p className="help-copy">Save this company before adding its inbound phone number.</p>}
+    </section>
+  );
+}
+
+function formatTestTime(iso: string, timezone?: string | null): string {
+  return new Date(iso).toLocaleString([], {
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+    ...(timezone ? { timeZone: timezone } : {}),
+  });
+}
+
+function formatTestDuration(seconds: number): string {
+  const safe = Math.max(0, seconds);
+  return `${Math.floor(safe / 60)}:${String(safe % 60).padStart(2, "0")}`;
+}
+
+function AgentTestPanel({ companyId, disabled }: { companyId: string; disabled: boolean }) {
+  const [snapshot, setSnapshot] = useState<AgentTestSnapshot | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [connected, setConnected] = useState(false);
+  const roomRef = useRef<Room | null>(null);
+  const audioHost = useRef<HTMLDivElement>(null);
+
+  const refresh = useCallback(async () => {
+    try {
+      const latest = await api.agentTest(companyId);
+      setSnapshot(latest);
+      setError(null);
+      return latest;
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not load test-call status.");
+      return null;
+    }
+  }, [companyId]);
+
+  useEffect(() => {
+    void refresh();
+    const timer = window.setInterval(() => void refresh(), snapshot?.active ? 1000 : POLL_MS);
+    return () => window.clearInterval(timer);
+  }, [refresh, snapshot?.active]);
+
+  useEffect(() => {
+    if (snapshot?.active || !roomRef.current) return;
+    const room = roomRef.current;
+    roomRef.current = null;
+    setConnected(false);
+    void room.disconnect().catch(() => undefined);
+  }, [snapshot?.active]);
+
+  useEffect(() => () => {
+    const room = roomRef.current;
+    roomRef.current = null;
+    if (room) void room.disconnect().catch(() => undefined);
+  }, [companyId]);
+
+  async function startCall() {
+    setBusy(true);
+    setError(null);
+    let room: Room | null = null;
+    let reserved = false;
+    try {
+      const credentials = await api.startAgentTest(companyId);
+      reserved = true;
+      const { createLocalAudioTrack, Room: LiveKitRoom, RoomEvent, Track } = await import("livekit-client");
+      room = new LiveKitRoom();
+      room.on(RoomEvent.TrackSubscribed, (track) => {
+        if (track.kind !== Track.Kind.Audio) return;
+        const element = track.attach();
+        element.autoplay = true;
+        audioHost.current?.appendChild(element);
+      });
+      room.on(RoomEvent.TrackUnsubscribed, (track) => {
+        for (const element of track.detach()) element.remove();
+      });
+      room.on(RoomEvent.Disconnected, () => {
+        if (roomRef.current === room) roomRef.current = null;
+        audioHost.current?.replaceChildren();
+        setConnected(false);
+      });
+      roomRef.current = room;
+      await room.connect(credentials.livekit_url, credentials.token);
+      const microphone = await createLocalAudioTrack({
+        echoCancellation: true,
+        noiseSuppression: true,
+        autoGainControl: true,
+      });
+      await room.localParticipant.publishTrack(microphone);
+      await room.startAudio().catch(() => undefined);
+      setConnected(true);
+      await refresh();
+    } catch (err) {
+      if (roomRef.current === room) roomRef.current = null;
+      if (room) await room.disconnect().catch(() => undefined);
+      if (reserved) await api.stopAgentTest(companyId).catch(() => undefined);
+      setConnected(false);
+      setError(err instanceof Error ? err.message : "Could not connect your microphone to the agent.");
+      await refresh();
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function stopCall() {
+    setBusy(true);
+    setError(null);
+    try {
+      await api.stopAgentTest(companyId);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not stop the test call.");
+    } finally {
+      const room = roomRef.current;
+      roomRef.current = null;
+      if (room) await room.disconnect().catch(() => undefined);
+      setConnected(false);
+      await refresh();
+      setBusy(false);
+    }
+  }
+
+  const session = snapshot?.session;
+  const usedPercent = snapshot
+    ? Math.min(100, Math.round((snapshot.used_seconds / snapshot.limit_seconds) * 100))
+    : 0;
+  const actionEvents = (session?.events ?? []).filter((event) =>
+    event.kind === "tool_result" && ["order_placed", "purchase_interest"].includes(event.name ?? ""),
+  );
+
+  return (
+    <section className="agent-test-panel" aria-labelledby="agent-test-title">
+      <div className="agent-test-heading">
+        <div>
+          <span className="eyebrow">Browser microphone · isolated test data</span>
+          <h3 id="agent-test-title">Test Your Agent</h3>
+        </div>
+        <span className={`tag ${connected ? "is-live" : "dir"}`}>{connected ? "Live call" : session?.status ?? "Ready"}</span>
+      </div>
+      <p className="help-copy">Talk to the agent with your browser mic. Test bookings, orders, and tickets appear below; they stay in a private test copy and do not change live records or send customer messages. Each started call uses at least 15 seconds of the shared five-minute allowance.</p>
+      <div className="agent-test-controls">
+        <button
+          className={snapshot?.active ? "quiet-button" : "primary-button"}
+          type="button"
+          disabled={busy || (snapshot?.active ? false : disabled || !snapshot || snapshot.remaining_seconds <= 0)}
+          onClick={() => void (snapshot?.active ? stopCall() : startCall())}
+        >
+          {busy ? "Connecting…" : snapshot?.active ? "End Test Call" : "Start Test Call"}
+        </button>
+        <span className="test-time-remaining">
+          {snapshot?.active
+            ? `${formatTestDuration(session?.remaining_seconds ?? snapshot.remaining_seconds)} remaining`
+            : `${formatTestDuration(snapshot?.remaining_seconds ?? 300)} free`}
+        </span>
+        <span className="test-mic-status">{connected ? "Microphone connected" : "Microphone starts when you begin"}</span>
+      </div>
+      {disabled && snapshot?.remaining_seconds !== 0 ? <p className="field-hint">Save company settings before starting the test call.</p> : null}
+      {error ? <p className="state error">{error}</p> : null}
+      <div className="test-quota" aria-label={`${snapshot?.used_seconds ?? 0} seconds used of ${snapshot?.limit_seconds ?? 300}`}>
+        <div className="test-quota-track"><span style={{ width: `${usedPercent}%` }} /></div>
+        <small>{formatTestDuration(snapshot?.used_seconds ?? 0)} used of 5:00 total · {formatTestDuration(snapshot?.remaining_seconds ?? 300)} left</small>
+      </div>
+      <div className="test-preview-grid">
+        <div className="test-preview-column">
+          <h4>Saved actions</h4>
+          {session?.appointments.map((appointment) => (
+            <div className="test-action" key={`appointment-${appointment.id}`}>
+              <span className="tag outcome">Appointment</span>
+              <span>{formatTestTime(appointment.starts_at, appointment.timezone)}{appointment.calendar_name ? ` · ${appointment.calendar_name}` : ""}</span>
+              <small>{appointment.status} · test copy</small>
+            </div>
+          ))}
+          {session?.escalations.map((escalation) => (
+            <div className="test-action" key={`escalation-${escalation.id}`}>
+              <span className={`tag ${escalation.urgent ? "failed" : "dir"}`}>{escalation.urgent ? "Urgent ticket" : "Ticket"}</span>
+              <span>{escalation.reason}</span>
+              <small>{escalation.status} · test copy</small>
+            </div>
+          ))}
+          {actionEvents.map((event) => (
+            <div className="test-action" key={`event-${event.id}`}>
+              <span className="tag outcome">{event.name === "order_placed" ? "Test order" : "Purchase interest"}</span>
+              <span>{String(event.payload.product ?? event.payload.sku ?? event.payload.order_ref ?? "Action saved")}</span>
+              <small>{String(event.payload.order_ref ?? "Saved to test copy")}</small>
+            </div>
+          ))}
+          {!session || (session.appointments.length + session.escalations.length + actionEvents.length === 0)
+            ? <p className="state">Actions the agent takes will appear here.</p>
+            : null}
+        </div>
+        <div className="test-preview-column">
+          <h4>Live thread</h4>
+          {session?.events.length ? (
+            <div className="test-thread">
+              {session.events.slice(-25).map((event) => <Turn event={event} key={event.id} />)}
+            </div>
+          ) : <p className="state">Your conversation will appear here while you talk.</p>}
+        </div>
+      </div>
+      <div className="test-audio-host" ref={audioHost} aria-hidden="true" />
     </section>
   );
 }

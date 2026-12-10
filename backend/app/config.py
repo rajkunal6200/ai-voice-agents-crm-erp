@@ -52,6 +52,7 @@ class Settings(BaseSettings):
     dashboard_bootstrap_password: str = Field(
         default="", alias="DASHBOARD_BOOTSTRAP_PASSWORD"
     )
+    dashboard_otp_secret: str = Field(default="", alias="DASHBOARD_OTP_SECRET")
     dashboard_session_hours: int = Field(default=12, alias="DASHBOARD_SESSION_HOURS")
     dashboard_allowed_origins: str = Field(
         default="http://localhost:5173,http://127.0.0.1:5173,http://localhost:5174,http://127.0.0.1:5174,http://localhost:5175,http://127.0.0.1:5175",
@@ -75,9 +76,17 @@ class Settings(BaseSettings):
     llm_model: str = Field(default="google/gemma-4-31b-it", alias="LLM_MODEL")
     stt_model: str = Field(default="deepgram/nova-3", alias="STT_MODEL")
     stt_language: str = Field(default="en", alias="STT_LANGUAGE")
-    tts_model: str = Field(default="inworld/inworld-tts-2", alias="TTS_MODEL")
+    tts_model: str = Field(default="inworld/inworld-tts-2-flash", alias="TTS_MODEL")
     tts_voice: str = Field(default="Ashley", alias="TTS_VOICE")
-    endpointing_min_delay: float = Field(default=0.3, alias="ENDPOINTING_MIN_DELAY")
+    tts_fallback_model: str = Field(
+        default="cartesia/sonic-3", alias="TTS_FALLBACK_MODEL"
+    )
+    tts_fallback_voice: str = Field(
+        default="9626c31c-bec5-4cca-baa8-f8ba9e84c8bc",
+        alias="TTS_FALLBACK_VOICE",
+    )
+    endpointing_min_delay: float = Field(default=0.2, alias="ENDPOINTING_MIN_DELAY")
+    endpointing_max_delay: float = Field(default=1.0, alias="ENDPOINTING_MAX_DELAY")
     console_caller_phone: str = Field(default="", alias="CONSOLE_CALLER_PHONE")
     agent_mode: str = Field(default="unified", alias="AGENT_MODE")
     sentry_dsn: str = Field(default="", alias="SENTRY_DSN")

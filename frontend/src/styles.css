@@ -885,6 +885,284 @@ body {
   letter-spacing: normal;
 }
 
+.auth-switch {
+  color: var(--ink-soft);
+  font-size: 13px;
+}
+
+.auth-switch button {
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--human);
+  font: 600 13px var(--body);
+  cursor: pointer;
+}
+
+.auth-switch button:disabled {
+  color: var(--ink-faint);
+  cursor: wait;
+}
+
+.auth-info {
+  margin: 0;
+  padding: 9px 11px;
+  border-left: 3px solid var(--agent);
+  background: #eaf4f1;
+  color: #145e50;
+  font-size: 13px;
+}
+
+.field-hint {
+  color: var(--ink-faint);
+  font: 11px var(--body);
+  text-transform: none;
+  letter-spacing: normal;
+}
+
+.phone-route-panel {
+  margin-top: 28px;
+  padding-top: 24px;
+  border-top: 1px solid var(--rule);
+}
+
+.agent-test-panel {
+  margin-top: 24px;
+  padding: 18px;
+  border: 1px solid color-mix(in srgb, var(--agent) 32%, var(--rule));
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--agent) 4%, var(--panel));
+}
+
+.agent-test-heading,
+.agent-test-controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.agent-test-heading h3 {
+  margin: 3px 0 0;
+  font: 700 20px var(--display);
+}
+
+.agent-test-heading .tag.is-live {
+  color: #145e50;
+  background: #eaf4f1;
+}
+
+.agent-test-panel > .help-copy {
+  margin: 12px 0;
+}
+
+.agent-test-controls {
+  justify-content: flex-start;
+  flex-wrap: wrap;
+}
+
+.test-time-remaining {
+  color: var(--ink);
+  font: 600 13px var(--mono);
+}
+
+.test-mic-status {
+  color: var(--ink-faint);
+  font-size: 12px;
+}
+
+.agent-test-panel .field-hint {
+  margin: 9px 0 0;
+}
+
+.test-quota {
+  margin-top: 14px;
+}
+
+.test-quota-track {
+  height: 5px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--rule);
+}
+
+.test-quota-track span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--agent);
+  transition: width 180ms ease;
+}
+
+.test-quota small {
+  display: block;
+  margin-top: 6px;
+  color: var(--ink-faint);
+  font: 11px var(--mono);
+}
+
+.test-preview-grid {
+  display: grid;
+  grid-template-columns: minmax(220px, 0.8fr) minmax(0, 1.2fr);
+  gap: 18px;
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px solid var(--rule);
+}
+
+.test-preview-column {
+  min-width: 0;
+}
+
+.test-preview-column h4 {
+  margin: 0 0 10px;
+  color: var(--ink-soft);
+  font: 600 11px var(--mono);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.test-preview-column .state {
+  padding: 10px 0;
+  font-size: 12px;
+}
+
+.test-action {
+  display: grid;
+  justify-items: start;
+  gap: 5px;
+  margin-bottom: 8px;
+  padding: 10px;
+  border: 1px solid var(--rule);
+  border-radius: 5px;
+  background: var(--panel);
+  color: var(--ink);
+  font-size: 12px;
+}
+
+.test-action small {
+  color: var(--ink-faint);
+  font: 10px var(--mono);
+}
+
+.test-thread {
+  display: grid;
+  gap: 2px;
+  max-height: 280px;
+  overflow: auto;
+  padding: 9px;
+  border: 1px solid var(--rule);
+  border-radius: 5px;
+  background: var(--panel);
+}
+
+.test-thread .turn {
+  grid-template-columns: 58px minmax(0, 1fr);
+  padding: 7px 0;
+}
+
+.test-audio-host {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.phone-route-panel .section-heading {
+  margin-bottom: 12px;
+}
+
+.phone-route-panel h3 {
+  margin: 0;
+  font: 700 20px var(--display);
+}
+
+.phone-setup-guide {
+  margin: 14px 0 18px;
+  padding: 16px 18px;
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  background: #fbfcfd;
+}
+
+.phone-setup-guide h4 {
+  margin: 0 0 10px;
+  font: 700 16px var(--display);
+}
+
+.phone-setup-guide ol {
+  margin: 0;
+  padding-left: 22px;
+}
+
+.phone-setup-guide li {
+  margin: 8px 0;
+  padding-left: 3px;
+  color: var(--ink-soft);
+  font-size: 13px;
+}
+
+.phone-setup-guide p {
+  margin: 12px 0 0;
+  color: var(--ink-soft);
+  font-size: 13px;
+}
+
+.phone-route-form {
+  display: grid;
+  grid-template-columns: minmax(220px, 1fr) auto;
+  align-items: end;
+  gap: 12px;
+  margin: 16px 0;
+}
+
+.phone-route-form label {
+  display: grid;
+  gap: 6px;
+  color: var(--ink-soft);
+  font: 500 11px var(--mono);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.phone-route-form input {
+  width: 100%;
+  border: 1px solid var(--rule-strong);
+  border-radius: 4px;
+  padding: 11px;
+  color: var(--ink);
+  font: 14px var(--body);
+  text-transform: none;
+  letter-spacing: normal;
+}
+
+.phone-route-list {
+  display: grid;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.phone-route-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 11px 13px;
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  background: var(--panel);
+}
+
+.phone-route-row span {
+  display: grid;
+}
+
+.phone-route-row small {
+  color: var(--ink-faint);
+  font: 11px var(--body);
+}
+
 .account-chip {
   color: var(--ink-soft);
   font: 11px var(--mono);
@@ -1177,7 +1455,9 @@ td small {
 @media (max-width: 900px) {
   .company-form,
   .inventory-form,
-  .conversation-layout {
+  .conversation-layout,
+  .phone-route-form,
+  .test-preview-grid {
     grid-template-columns: 1fr;
   }
   .thread-list {

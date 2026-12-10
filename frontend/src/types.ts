@@ -46,6 +46,52 @@ export interface CallEvent {
   created_at: string;
 }
 
+export interface AgentTestAppointment {
+  id: number;
+  starts_at: string;
+  duration_minutes: number;
+  calendar_name: string | null;
+  timezone: string | null;
+  status: string;
+}
+
+export interface AgentTestEscalation {
+  id: number;
+  reason: string;
+  urgent: boolean;
+  status: string;
+  created_at: string;
+}
+
+export interface AgentTestSession {
+  id: string;
+  room_name: string;
+  status: "starting" | "active" | "completed" | "expired" | "failed";
+  created_at: string;
+  started_at: string | null;
+  ended_at: string | null;
+  remaining_seconds: number;
+  events: CallEvent[];
+  appointments: AgentTestAppointment[];
+  escalations: AgentTestEscalation[];
+}
+
+export interface AgentTestSnapshot {
+  limit_seconds: number;
+  used_seconds: number;
+  remaining_seconds: number;
+  active: boolean;
+  session: AgentTestSession | null;
+}
+
+export interface AgentTestCredentials {
+  session_id: string;
+  room_name: string;
+  token: string;
+  livekit_url: string;
+  remaining_seconds: number;
+}
+
 export interface Stats {
   total_calls: number;
   active_calls: number;
@@ -111,6 +157,14 @@ export interface Company {
   escalation_phone: string | null;
   escalation_email: string | null;
   active: boolean;
+}
+
+export interface PhoneRoute {
+  id: number;
+  company_id: string;
+  phone_number: string;
+  created_at: string;
+  removable: boolean;
 }
 
 export interface GoogleCalendarOption {

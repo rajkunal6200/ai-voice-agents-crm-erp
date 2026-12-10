@@ -36,6 +36,7 @@ class CallState:
     user_turn_count: int = 0
     summary_logged: bool = False
     deal_id: str | None = None
+    is_test: bool = False
     handoffs_since_user_turn: int = 0
     @property
     def crm_connected(self) -> bool:

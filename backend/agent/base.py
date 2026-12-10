@@ -43,6 +43,10 @@ How to speak, since this is a phone call and your words are read aloud:
   used one first.
 - If a tool says something was not found, say so plainly and offer the next
   best step. Do not apologise repeatedly.
+- If the caller interrupts, stop speaking and listen until they finish. Keep
+  the unfinished request and what you already said in context. Then answer the
+  new point and any unresolved part of the earlier request together, without
+  repeating what the caller already heard. Follow corrections to the request.
 - Before ending a routine support call, ask once for an optional 1-to-5 service
   rating. Do not ask during an emergency, a warm transfer, or when the caller
   is in a hurry. If the caller declines, move on without asking again.
@@ -161,7 +165,7 @@ class BaseAgent(Agent):
             caller_phone=state.caller_phone,
         )
         notification_ids: list[int] = []
-        if handoff_email:
+        if handoff_email and not state.is_test:
             notification_ids.append(await channels.queue_notification(
                 channel="email",
                 recipient=handoff_email,
@@ -175,7 +179,7 @@ class BaseAgent(Agent):
                 ),
                 company_id=company_id,
             ))
-        if handoff_phone:
+        if handoff_phone and not state.is_test:
             notification_ids.append(await channels.queue_notification(
                 channel="sms",
                 recipient=handoff_phone,
@@ -193,6 +197,7 @@ class BaseAgent(Agent):
         if (
             state.sip_participant_identity
             and company
+            and not state.is_test
         ):
             try:
                 if available_agent:
@@ -450,7 +455,7 @@ class BaseAgent(Agent):
         )
         state.summary_logged = True
         summary_email_status: str | None = None
-        if state.company and state.company.escalation_email:
+        if state.company and state.company.escalation_email and not state.is_test:
             notification_id = await channels.queue_notification(
                 channel="email",
                 recipient=state.company.escalation_email,

@@ -5,15 +5,283 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import hmac
+import re
 import secrets
+import smtplib
+import ssl
+from email.message import EmailMessage
 from typing import Any
 
+import httpx
+from sqlalchemy import text
+
 from app.config import settings
-from app.db import execute, execute_returning, fetch_all, fetch_one
+from app.db import execute, execute_returning, fetch_all, fetch_one, transaction
 from app.errors import ValidationError
 
 PASSWORD_ITERATIONS = 310_000
 ROLES = {"owner", "manager", "support", "auditor"}
+SIGNUP_OTP_MAX_ATTEMPTS = 5
+
+
+class SignupUnavailableError(RuntimeError):
+    """Raised when email verification is not configured for this deployment."""
+
+
+def _normalize_email(email: str) -> str:
+    normalized = email.strip().lower()
+    if (
+        len(normalized) > 254
+        or not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", normalized)
+    ):
+        raise ValidationError("Enter a valid email address")
+    return normalized
+
+
+def _otp_hash(email: str, code: str) -> str:
+    secret = settings.dashboard_otp_secret.encode()
+    return hmac.new(secret, f"{email}:{code}".encode(), hashlib.sha256).hexdigest()
+
+
+def _send_signup_otp_sync(recipient: str, code: str) -> None:
+    message = EmailMessage()
+    message["From"] = settings.gmail_smtp_user
+    message["To"] = recipient
+    message["Subject"] = "Your Agent Operations verification code"
+    message.set_content(
+        f"Your verification code is {code}. It expires in 10 minutes. "
+        "If you did not request this code, you can ignore this email."
+    )
+    with smtplib.SMTP(
+        settings.gmail_smtp_host, settings.gmail_smtp_port, timeout=20
+    ) as client:
+        client.starttls(context=ssl.create_default_context())
+        client.login(settings.gmail_smtp_user, settings.gmail_app_password)
+        client.send_message(message)
+
+
+async def _send_signup_otp(recipient: str, code: str) -> None:
+    subject = "Your Agent Operations verification code"
+    body = (
+        f"Your verification code is {code}. It expires in 10 minutes. "
+        "If you did not request this code, you can ignore this email."
+    )
+    if settings.notification_email_api_url.strip():
+        async with httpx.AsyncClient(timeout=10) as client:
+            response = await client.post(
+                settings.notification_email_api_url,
+                json={
+                    "company_id": "signup",
+                    "to": recipient,
+                    "subject": subject,
+                    "body": body,
+                },
+            )
+            response.raise_for_status()
+        return
+    await asyncio.to_thread(_send_signup_otp_sync, recipient, code)
+
+
+async def _signup_rate_allowed(bucket: str, limit: int) -> bool:
+    bucket_hash = hmac.new(
+        settings.dashboard_otp_secret.encode(), bucket.encode(), hashlib.sha256
+    ).hexdigest()
+    rows = await execute_returning(
+        """INSERT INTO dashboard_signup_rate_limits
+               (bucket_hash, window_started_at, attempts)
+           VALUES (:bucket_hash, now(), 1)
+           ON CONFLICT (bucket_hash) DO UPDATE SET
+               attempts = CASE
+                   WHEN dashboard_signup_rate_limits.window_started_at <
+                        now() - interval '1 hour' THEN 1
+                   ELSE dashboard_signup_rate_limits.attempts + 1
+               END,
+               window_started_at = CASE
+                   WHEN dashboard_signup_rate_limits.window_started_at <
+                        now() - interval '1 hour' THEN now()
+                   ELSE dashboard_signup_rate_limits.window_started_at
+               END
+           RETURNING attempts""",
+        bucket_hash=bucket_hash,
+    )
+    return bool(rows and int(rows[0]["attempts"]) <= limit)
+
+
+async def request_signup_otp(*, email: str, client_ip: str) -> str:
+    """Send a verification code, returning a generic accepted/throttled state."""
+    normalized_email = _normalize_email(email)
+    if len(settings.dashboard_otp_secret) < 32 or (
+        not settings.notification_email_api_url.strip()
+        and (
+            not settings.gmail_smtp_user.strip()
+            or not settings.gmail_app_password.strip()
+        )
+    ):
+        raise SignupUnavailableError(
+            "Email sign-up is not configured. Set DASHBOARD_OTP_SECRET, "
+            "NOTIFICATION_EMAIL_API_URL or Gmail SMTP credentials."
+        )
+
+    # Keep only a digest of the client address in the rate-limit table.
+    ip_digest = hashlib.sha256((client_ip or "unknown").encode()).hexdigest()
+    email_ok = await _signup_rate_allowed(f"email:{normalized_email}", 3)
+    ip_ok = await _signup_rate_allowed(f"ip:{ip_digest}", 10)
+    if not email_ok or not ip_ok:
+        return "throttled"
+
+    await execute(
+        "DELETE FROM dashboard_signup_rate_limits "
+        "WHERE window_started_at < now() - interval '2 days'"
+    )
+    await execute(
+        "DELETE FROM dashboard_signup_otps WHERE expires_at < now() - interval '1 day'"
+    )
+    existing_user = await fetch_one(
+        "SELECT id FROM dashboard_users WHERE email=:email", email=normalized_email
+    )
+    if existing_user:
+        # Avoid account enumeration: registered and unregistered emails receive
+        # the same response, but no OTP is sent to an existing account.
+        return "accepted"
+
+    code = f"{secrets.randbelow(1_000_000):06d}"
+    code_hash = _otp_hash(normalized_email, code)
+    rows = await execute_returning(
+        """INSERT INTO dashboard_signup_otps
+               (email, code_hash, attempts, expires_at, last_sent_at)
+           VALUES (:email, :code_hash, 0,
+                   now() + interval '10 minutes', now())
+           ON CONFLICT (email) DO UPDATE SET
+               code_hash=EXCLUDED.code_hash,
+               attempts=0,
+               expires_at=EXCLUDED.expires_at,
+               last_sent_at=EXCLUDED.last_sent_at
+           WHERE dashboard_signup_otps.last_sent_at <
+                 now() - interval '60 seconds'
+           RETURNING email""",
+        email=normalized_email,
+        code_hash=code_hash,
+    )
+    if not rows:
+        return "accepted"
+    try:
+        await _send_signup_otp(normalized_email, code)
+    except Exception as exc:
+        await execute(
+            "DELETE FROM dashboard_signup_otps WHERE email=:email AND code_hash=:code_hash",
+            email=normalized_email,
+            code_hash=code_hash,
+        )
+        raise SignupUnavailableError(
+            "Verification email could not be delivered."
+        ) from exc
+    return "accepted"
+
+
+async def complete_signup(
+    *, email: str, code: str, password: str, workspace_name: str
+) -> dict[str, Any] | None:
+    """Consume one valid OTP and atomically create its isolated workspace and user."""
+    normalized_email = _normalize_email(email)
+    if not re.fullmatch(r"\d{6}", code.strip()):
+        return None
+    if len(password) < 12 or len(password) > 128:
+        raise ValidationError("Password must be between 12 and 128 characters")
+    clean_workspace_name = workspace_name.strip()
+    if not clean_workspace_name or len(clean_workspace_name) > 120:
+        raise ValidationError("Workspace name must be between 1 and 120 characters")
+
+    supplied_hash = _otp_hash(normalized_email, code.strip())
+    preflight = await fetch_one(
+        """SELECT code_hash, attempts, expires_at > now() AS unexpired
+           FROM dashboard_signup_otps WHERE email=:email""",
+        email=normalized_email,
+    )
+    if (
+        not preflight
+        or not bool(preflight["unexpired"])
+        or int(preflight["attempts"]) >= SIGNUP_OTP_MAX_ATTEMPTS
+    ):
+        return None
+    if not hmac.compare_digest(str(preflight["code_hash"]), supplied_hash):
+        await execute(
+            """UPDATE dashboard_signup_otps SET attempts=attempts+1
+               WHERE email=:email AND attempts < :max_attempts
+                 AND expires_at > now()""",
+            email=normalized_email,
+            max_attempts=SIGNUP_OTP_MAX_ATTEMPTS,
+        )
+        return None
+
+    # Avoid the intentionally expensive password hash for invalid OTP guesses.
+    password_hash = await asyncio.to_thread(_password_hash, password)
+    company_id = f"workspace-{secrets.token_hex(12)}"
+    result: dict[str, Any] | None = None
+    async with transaction() as session:
+        challenge_result = await session.execute(
+            text("""SELECT code_hash, attempts, expires_at > now() AS unexpired
+                    FROM dashboard_signup_otps
+                    WHERE email=:email FOR UPDATE"""),
+            {"email": normalized_email},
+        )
+        challenge = challenge_result.mappings().first()
+        if not challenge:
+            return None
+        if (
+            not bool(challenge["unexpired"])
+            or int(challenge["attempts"]) >= SIGNUP_OTP_MAX_ATTEMPTS
+        ):
+            await session.execute(
+                text("DELETE FROM dashboard_signup_otps WHERE email=:email"),
+                {"email": normalized_email},
+            )
+            return None
+        if not hmac.compare_digest(str(challenge["code_hash"]), supplied_hash):
+            await session.execute(
+                text(
+                    "UPDATE dashboard_signup_otps SET attempts=attempts+1 "
+                    "WHERE email=:email"
+                ),
+                {"email": normalized_email},
+            )
+            return None
+        account_result = await session.execute(
+            text("SELECT id FROM dashboard_users WHERE email=:email"),
+            {"email": normalized_email},
+        )
+        if account_result.first():
+            await session.execute(
+                text("DELETE FROM dashboard_signup_otps WHERE email=:email"),
+                {"email": normalized_email},
+            )
+            return None
+        await session.execute(
+            text("""INSERT INTO companies (id, name, slug, industry)
+                    VALUES (:id, :name, :slug, 'general')"""),
+            {"id": company_id, "name": clean_workspace_name, "slug": company_id},
+        )
+        user_result = await session.execute(
+            text("""INSERT INTO dashboard_users (email, password_hash, role, company_id)
+                    VALUES (:email, :password_hash, 'manager', :company_id)
+                    RETURNING id, email, role, company_id"""),
+            {
+                "email": normalized_email,
+                "password_hash": password_hash,
+                "company_id": company_id,
+            },
+        )
+        user = user_result.mappings().one()
+        await session.execute(
+            text("DELETE FROM dashboard_signup_otps WHERE email=:email"),
+            {"email": normalized_email},
+        )
+        result = {
+            "id": int(user["id"]),
+            "email": str(user["email"]),
+            "role": str(user["role"]),
+            "company_id": str(user["company_id"]),
+        }
+    return result
 
 
 def _password_hash(password: str) -> str:

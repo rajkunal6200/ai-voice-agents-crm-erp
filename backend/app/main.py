@@ -19,7 +19,7 @@ import hmac
 import json
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from html import escape
 from typing import Any, cast
 from zoneinfo import ZoneInfo
@@ -35,6 +35,7 @@ from app.errors import AgentError, NotFoundError, UserFacingError, ValidationErr
 from app.observability.logging import configure_logging, get_logger
 from app.observability.sentry import capture, init_error_reporting
 from app.services import (
+    agent_tests,
     appointment_links,
     audit,
     auth,
@@ -45,6 +46,7 @@ from app.services import (
     escalations,
     human_agents,
     knowledge,
+    phone_routes,
     scheduling,
 )
 from app.services.hubspot import HubSpotClient, hubspot_token_for_company
@@ -250,6 +252,8 @@ async def dashboard_authentication(
         "/api/auth/login",
         "/api/auth/me",
         "/api/auth/logout",
+        "/api/auth/signup/otp",
+        "/api/auth/signup",
         "/api/whatsapp/webhook",
     }
     if (
@@ -258,7 +262,10 @@ async def dashboard_authentication(
         or path.startswith("/api/public/appointments/")
         or request.method == "OPTIONS"
     ):
-        return await call_next(request)
+        response = await call_next(request)
+        if path.startswith("/api/auth/"):
+            response.headers["Cache-Control"] = "no-store"
+        return response
     actor = await auth.session_user(request.cookies.get("agent_dashboard_session"))
     if actor is None:
         return JSONResponse(status_code=401, content={"detail": "Sign in required"})
@@ -293,6 +300,8 @@ async def dashboard_authentication(
             allowed = role in {"owner", "manager", "support"}
         elif path.startswith("/api/unanswered-questions/") and path.endswith("/resolve"):
             allowed = role in {"owner", "manager", "support"}
+        elif "/agent-test/" in path:
+            allowed = role in {"owner", "manager", "support"}
         else:
             allowed = role in {"owner", "manager"}
         if not allowed:
@@ -303,6 +312,8 @@ async def dashboard_authentication(
         return JSONResponse(status_code=403, content={"detail": "Manager role required"})
     request.state.actor = actor
     response = await call_next(request)
+    if path.startswith("/api/auth/"):
+        response.headers["Cache-Control"] = "no-store"
     if request.method in {"POST", "PUT", "PATCH", "DELETE"} and not path.startswith(
         "/api/public/appointments/"
     ):
@@ -362,6 +373,64 @@ async def login(request: Request, payload: dict[str, Any]) -> Response:
         path="/api",
     )
     return response
+
+
+@app.post("/api/auth/signup/otp")
+async def request_signup_otp(request: Request, payload: dict[str, Any]) -> Response:
+    if not _allowed_dashboard_origin(request.headers.get("origin")):
+        return JSONResponse(status_code=403, content={"detail": "Request origin denied"})
+    client_ip = request.client.host if request.client else "unknown"
+    try:
+        status = await auth.request_signup_otp(
+            email=str(payload.get("email", "")), client_ip=client_ip
+        )
+    except auth.SignupUnavailableError as exc:
+        return JSONResponse(status_code=503, content={"detail": str(exc)})
+    if status == "throttled":
+        return JSONResponse(
+            status_code=429,
+            content={"detail": "Too many verification requests. Try again later."},
+        )
+    return JSONResponse(
+        content={
+            "status": "accepted",
+            "message": "If this address can be registered, a verification code will be sent.",
+        }
+    )
+
+
+@app.post("/api/auth/signup")
+async def signup(request: Request, payload: dict[str, Any]) -> Response:
+    if not _allowed_dashboard_origin(request.headers.get("origin")):
+        return JSONResponse(status_code=403, content={"detail": "Request origin denied"})
+    try:
+        actor = await auth.complete_signup(
+            email=str(payload.get("email", "")),
+            code=str(payload.get("code", "")),
+            password=str(payload.get("password", "")),
+            workspace_name=str(payload.get("workspace_name", "")),
+        )
+    except ValidationError as exc:
+        return JSONResponse(status_code=400, content={"detail": exc.message})
+    if actor is None:
+        return JSONResponse(
+            status_code=400,
+            content={"detail": "Verification code is invalid or expired."},
+        )
+    token = await auth.create_session(int(actor["id"]))
+    response = JSONResponse(content={"user": actor})
+    response.set_cookie(
+        "agent_dashboard_session",
+        token,
+        max_age=max(3600, min(settings.dashboard_session_hours, 168) * 3600),
+        httponly=True,
+        secure=settings.environment not in {"development", "local"},
+        samesite="lax",
+        path="/api",
+    )
+    return response
+
+
 @app.get("/api/auth/me")
 async def current_dashboard_user(request: Request) -> dict[str, Any] | None:
     return await auth.session_user(request.cookies.get("agent_dashboard_session"))
@@ -557,6 +626,185 @@ async def create_company(request: Request, payload: dict[str, Any]) -> Any:
         escalation_email=payload.get("escalation_email"),
     )
     return vars(company)
+
+
+@app.get("/api/companies/{company_id}/phone-routes")
+async def list_company_phone_routes(company_id: str) -> list[dict[str, Any]]:
+    await companies.get_company(company_id)
+    return await phone_routes.list_company_phone_routes(company_id=company_id)
+
+
+@app.post("/api/companies/{company_id}/phone-routes")
+async def add_company_phone_route(
+    company_id: str, payload: dict[str, Any]
+) -> Any:
+    await companies.get_company(company_id)
+    try:
+        return await phone_routes.configure_company_phone_route(
+            company_id=company_id,
+            phone_number=str(payload.get("phone_number", "")),
+        )
+    except phone_routes.PhoneRouteConflictError as exc:
+        return JSONResponse(status_code=409, content={"detail": str(exc)})
+    except phone_routes.PhoneRouteUnavailableError as exc:
+        return JSONResponse(status_code=502, content={"detail": str(exc)})
+
+
+@app.delete("/api/companies/{company_id}/phone-routes/{route_id}")
+async def delete_company_phone_route(company_id: str, route_id: int) -> Any:
+    await companies.get_company(company_id)
+    try:
+        removed = await phone_routes.remove_company_phone_route(
+            company_id=company_id, route_id=route_id
+        )
+    except phone_routes.PhoneRouteConflictError as exc:
+        return JSONResponse(status_code=409, content={"detail": str(exc)})
+    except phone_routes.PhoneRouteUnavailableError as exc:
+        return JSONResponse(status_code=502, content={"detail": str(exc)})
+    if not removed:
+        return JSONResponse(status_code=404, content={"detail": "Phone route not found"})
+    return {"removed": True}
+
+
+@app.get("/api/companies/{company_id}/agent-test")
+async def get_agent_test(company_id: str) -> dict[str, Any]:
+    await companies.get_company(company_id)
+    return await agent_tests.get_test_snapshot(company_id=company_id)
+
+
+@app.post("/api/companies/{company_id}/agent-test/start")
+async def start_agent_test(company_id: str) -> Any:
+    await companies.get_company(company_id)
+    if not (settings.livekit_url and settings.livekit_api_key and settings.livekit_api_secret):
+        return JSONResponse(
+            status_code=503,
+            content={
+                "detail": (
+                    "Browser test calls need LIVEKIT_URL, LIVEKIT_API_KEY, and "
+                    "LIVEKIT_API_SECRET on the backend."
+                )
+            },
+        )
+    from livekit import api
+
+    reservation: dict[str, Any] | None = None
+    lk: Any = None
+    room_created = False
+    try:
+        company = await companies.get_company(company_id)
+        reservation = await agent_tests.reserve_test_session(company=company)
+        lk = api.LiveKitAPI(
+            url=settings.livekit_url,
+            api_key=settings.livekit_api_key,
+            api_secret=settings.livekit_api_secret,
+        )
+        await lk.room.create_room(
+            api.CreateRoomRequest(
+                name=reservation["room_name"],
+                empty_timeout=60,
+                max_participants=2,
+            )
+        )
+        room_created = True
+        from agent.main import AGENT_NAME
+
+        await lk.agent_dispatch.create_dispatch(
+            api.CreateAgentDispatchRequest(
+                agent_name=AGENT_NAME,
+                room=reservation["room_name"],
+                metadata=json.dumps(
+                    {
+                        "company_id": reservation["sandbox_company_id"],
+                        "test_session_id": str(reservation["session_id"]),
+                    }
+                ),
+            )
+        )
+        token = (
+            api.AccessToken(settings.livekit_api_key, settings.livekit_api_secret)
+            .with_identity(f"dashboard-test-{reservation['session_id']}")
+            .with_name("Agent test call")
+            .with_grants(
+                api.VideoGrants(
+                    room_join=True,
+                    room=reservation["room_name"],
+                    can_publish=True,
+                    can_subscribe=True,
+                    can_publish_data=False,
+                    can_publish_sources=["microphone"],
+                    can_update_own_metadata=False,
+                )
+            )
+            .with_ttl(timedelta(seconds=reservation["allocated_seconds"] + 120))
+            .to_jwt()
+        )
+        livekit_url = settings.livekit_url
+        if livekit_url.startswith("https://"):
+            livekit_url = "wss://" + livekit_url.removeprefix("https://")
+        elif livekit_url.startswith("http://"):
+            livekit_url = "ws://" + livekit_url.removeprefix("http://")
+        return {
+            "session_id": str(reservation["session_id"]),
+            "room_name": reservation["room_name"],
+            "token": token,
+            "livekit_url": livekit_url,
+            "remaining_seconds": reservation["allocated_seconds"],
+        }
+    except agent_tests.AgentTestAlreadyRunning as exc:
+        return JSONResponse(status_code=409, content={"detail": str(exc)})
+    except agent_tests.AgentTestLimitReached as exc:
+        return JSONResponse(status_code=403, content={"detail": str(exc)})
+    except Exception:
+        log.exception("agent_test_start_failed", company_id=company_id)
+        if reservation:
+            await agent_tests.finish_test_session(
+                session_id=str(reservation["session_id"]), status="failed"
+            )
+        if room_created and lk is not None and reservation:
+            try:
+                await lk.room.delete_room(
+                    api.DeleteRoomRequest(room=reservation["room_name"])
+                )
+            except Exception:
+                pass
+        return JSONResponse(
+            status_code=502,
+            content={
+                "detail": (
+                    "Could not start the browser test call. Check the LiveKit agent "
+                    "and server configuration."
+                )
+            },
+        )
+    finally:
+        if lk is not None:
+            await lk.aclose()
+
+
+@app.post("/api/companies/{company_id}/agent-test/stop")
+async def stop_agent_test(company_id: str) -> dict[str, bool]:
+    await companies.get_company(company_id)
+    active = await agent_tests.test_session_for_stop(company_id=company_id)
+    if not active:
+        return {"stopped": False}
+    await agent_tests.finish_test_session(session_id=str(active["id"]))
+    if settings.livekit_url and settings.livekit_api_key and settings.livekit_api_secret:
+        from livekit import api
+
+        lk = api.LiveKitAPI(
+            url=settings.livekit_url,
+            api_key=settings.livekit_api_key,
+            api_secret=settings.livekit_api_secret,
+        )
+        try:
+            await lk.room.delete_room(api.DeleteRoomRequest(room=str(active["room_name"])))
+        except Exception as exc:
+            log.info("agent_test_room_already_closed", error=str(exc))
+        finally:
+            await lk.aclose()
+    return {"stopped": True}
+
+
 @app.get("/api/companies/{company_id}")
 async def get_company(company_id: str) -> dict[str, Any]:
     company = await companies.get_company(company_id)

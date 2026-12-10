@@ -21,6 +21,8 @@ from livekit.agents import (
     TurnHandlingOptions,
     inference,
 )
+from livekit.agents.inference.tts import FallbackModel
+from livekit.agents.voice.room_io import AudioOutputOptions, RoomOptions
 
 from agent import entry_agent
 from agent.outbound import OutboundQualificationAgent
@@ -29,7 +31,7 @@ from agent.tooling import current_call_id
 from app.config import settings
 from app.observability.logging import bind_call_context, configure_logging, get_logger
 from app.observability.sentry import capture, init_error_reporting
-from app.services import calls, channels, companies, knowledge, telephony
+from app.services import agent_tests, calls, channels, companies, knowledge, telephony
 from app.services.hubspot import (
     Contact,
     HubSpotClient,
@@ -54,6 +56,19 @@ server = AgentServer(setup_fnc=_prewarm)
 AGENT_NAME = "voice-agent"
 SIP_PHONE_ATTRIBUTE = "sip.phoneNumber"
 SIP_CALL_ID_ATTRIBUTE = "sip.callID"
+AGENT_AUDIO_SAMPLE_RATE = 24_000
+AGENT_AUDIO_CHANNELS = 1
+
+
+def _room_options() -> RoomOptions:
+    return RoomOptions(
+        audio_output=AudioOutputOptions(
+            sample_rate=AGENT_AUDIO_SAMPLE_RATE,
+            num_channels=AGENT_AUDIO_CHANNELS,
+        )
+    )
+
+
 def _caller_phone(participant: rtc.RemoteParticipant) -> str | None:
     """The caller's number, or None for a browser/test participant."""
     attributes: dict[str, str] = dict(participant.attributes or {})
@@ -93,15 +108,57 @@ def _build_session(state: CallState) -> AgentSession[CallState]:
     stt_language = settings.stt_language
     if state.company and len(state.company.languages) > 1:
         stt_language = "multi"
+    tts_fallback: list[FallbackModel | str] = []
+    if settings.tts_fallback_model.strip():
+        tts_fallback.append(
+            {
+                "model": settings.tts_fallback_model.strip(),
+                "voice": settings.tts_fallback_voice.strip(),
+                "extra_kwargs": {"speed": "fast", "max_buffer_delay_ms": 120},
+            }
+        )
     return AgentSession[CallState](
         userdata=state,
         stt=inference.STT(model=settings.stt_model, language=stt_language),
         llm=inference.LLM(model=settings.llm_model),
-        tts=inference.TTS(model=settings.tts_model, voice=settings.tts_voice),
+        tts=inference.TTS(
+            model=settings.tts_model,
+            voice=settings.tts_voice,
+            # Inference and RoomIO both use mono 24 kHz PCM16. Keeping the
+            # stream format aligned avoids an unnecessary resample before
+            # LiveKit publishes the WebRTC audio track.
+            sample_rate=AGENT_AUDIO_SAMPLE_RATE,
+            encoding="pcm_s16le",
+            fallback=tts_fallback,
+        ),
         turn_handling=TurnHandlingOptions(
             turn_detection=inference.TurnDetector(),
-            preemptive_generation={"enabled": True, "preemptive_tts": True},
-            endpointing={"min_delay": settings.endpointing_min_delay},
+            # Let the LLM prepare early, but wait for a confirmed user turn
+            # before synthesizing audio. This avoids clipped speech from a
+            # speculative reply to a transcript that is still changing.
+            preemptive_generation={
+                "enabled": True,
+                "preemptive_tts": False,
+                "max_speech_duration": 6.0,
+                "max_retries": 2,
+            },
+            # Adapt within a short window: the old 2.5s upper bound created
+            # long silences after the caller had finished speaking.
+            endpointing={
+                "mode": "dynamic",
+                "min_delay": settings.endpointing_min_delay,
+                "max_delay": settings.endpointing_max_delay,
+                "alpha": 0.75,
+            },
+            interruption={
+                "mode": "adaptive",
+                # Let a real barge-in stop speech quickly, without requiring
+                # the transcript to finish before the agent yields the floor.
+                "min_duration": 0.25,
+                "min_words": 0,
+                "resume_false_interruption": True,
+                "false_interruption_timeout": 2.0,
+            },
         ),
     )
 def _wire_transcripts(
@@ -238,26 +295,29 @@ async def voice_session(ctx: JobContext) -> None:
         await _inbound_session(ctx, target)
 async def _inbound_session(ctx: JobContext, target: dict[str, Any]) -> None:
     call_id = ctx.room.name
+    test_session_id = str(target.get("test_session_id") or "") or None
+    is_test = test_session_id is not None
     current_call_id.set(call_id)
     bind_call_context(call_id=call_id, direction="inbound")
     await ctx.connect()
     participant = await ctx.wait_for_participant()
-    phone = _caller_phone(participant)
+    phone = None if is_test else _caller_phone(participant)
     company = await companies.get_company(str(target.get("company_id", "default")))
     await calls.start_call(
         call_id=call_id,
         direction="inbound",
         from_number=phone,
         company_id=company.id,
+        channel="web" if is_test else "phone",
     )
-    hubspot_token = hubspot_token_for_company(company.id)
+    hubspot_token = None if is_test else hubspot_token_for_company(company.id)
     hubspot = (
         HubSpotClient(access_token=hubspot_token)
         if hubspot_token
         else None
     )
     if hubspot is None:
-        log.warning("hubspot_not_configured", note="CRM lookups and writes disabled")
+        log.info("hubspot_not_configured", note="CRM lookups and writes disabled")
     contact = await _identify_caller(hubspot, phone)
     if contact:
         bind_call_context(contact_id=contact.id)
@@ -268,7 +328,7 @@ async def _inbound_session(ctx: JobContext, target: dict[str, Any]) -> None:
         )
     conversation_id = await channels.open_conversation(
         company_id=company.id,
-        channel="phone",
+        channel="web" if is_test else "phone",
         customer_name=contact.display_name if contact else None,
         customer_phone=phone,
         customer_email=contact.email if contact else None,
@@ -283,15 +343,43 @@ async def _inbound_session(ctx: JobContext, target: dict[str, Any]) -> None:
         contact=contact,
         company=company,
         conversation_id=conversation_id,
+        is_test=is_test,
         sip_participant_identity=(
             participant.identity
             if participant.kind == rtc.ParticipantKind.PARTICIPANT_KIND_SIP
             else None
         ),
     )
+    test_seconds: int | None = None
+    if test_session_id:
+        test_seconds = await agent_tests.mark_test_session_started(
+            session_id=test_session_id,
+            call_id=call_id,
+            conversation_id=conversation_id,
+        )
+        if test_seconds is None:
+            log.error("agent_test_session_not_active", session_id=test_session_id)
+            ctx.shutdown("test session expired before connection")
+            return
     session = _build_session(state)
     flush_transcripts = _wire_transcripts(session, call_id, state)
+    timeout_task: asyncio.Task[Any] | None = None
+
+    async def _expire_test_call() -> None:
+        assert test_session_id is not None and test_seconds is not None
+        await asyncio.sleep(test_seconds)
+        with contextlib.suppress(Exception):
+            await agent_tests.finish_test_session(
+                session_id=test_session_id, status="expired"
+            )
+        ctx.shutdown("free test-call limit reached")
+
+    if test_session_id and test_seconds is not None:
+        timeout_task = asyncio.create_task(_expire_test_call())
+
     async def _on_shutdown() -> None:
+        if timeout_task is not None and timeout_task is not asyncio.current_task():
+            timeout_task.cancel()
         with contextlib.suppress(Exception):
             await flush_transcripts()
         with contextlib.suppress(Exception):
@@ -302,16 +390,25 @@ async def _inbound_session(ctx: JobContext, target: dict[str, Any]) -> None:
                     status="completed",
                     summary="Call ended before a summary was recorded.",
                 )
+        if test_session_id:
+            with contextlib.suppress(Exception):
+                await agent_tests.finish_test_session(session_id=test_session_id)
         if hubspot is not None:
             await hubspot.aclose()
         log.info("session_shutdown")
     ctx.add_shutdown_callback(_on_shutdown)
     agent: Agent = entry_agent(state)
-    await session.start(room=ctx.room, agent=agent)
+    await session.start(
+        room=ctx.room,
+        agent=agent,
+        room_options=_room_options(),
+    )
     greeting = company.greeting or "Hello! How can I help you today?"
     if contact:
         greeting = f"{greeting} Address them as {contact.display_name}."
-    await session.generate_reply(instructions=greeting)
+    # The greeting is already known; send it directly to TTS instead of making
+    # an LLM request before the caller hears the first response.
+    await session.say(greeting, allow_interruptions=True).wait_for_playout()
 async def _outbound_session(ctx: JobContext, target: dict[str, Any]) -> None:
     """Place a call and qualify the lead.
     Inverted from inbound: the job exists before anyone is on the line and we
@@ -381,7 +478,11 @@ async def _outbound_session(ctx: JobContext, target: dict[str, Any]) -> None:
         log.info("outbound_session_shutdown")
     ctx.add_shutdown_callback(_on_shutdown)
     agent: Agent = OutboundQualificationAgent(state=state)
-    await session.start(room=ctx.room, agent=agent)
+    await session.start(
+        room=ctx.room,
+        agent=agent,
+        room_options=_room_options(),
+    )
     log.info("dialing", to=phone, deal_id=state.deal_id)
     await ctx.add_sip_participant(
         call_to=phone,

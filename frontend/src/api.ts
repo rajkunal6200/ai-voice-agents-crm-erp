@@ -1,6 +1,8 @@
 import type {
   Appointment,
   AppointmentSlot,
+  AgentTestCredentials,
+  AgentTestSnapshot,
   Call,
   CallEvent,
   Company,
@@ -25,9 +27,6 @@ function apiUrl(path: string): string {
 }
 
 export class ApiError extends Error {
-
-
-
   status: number;
 
   constructor(message: string, status: number) {
@@ -36,17 +35,27 @@ export class ApiError extends Error {
   }
 }
 
+function includesInternalSetupDetails(message: string): boolean {
+  return /\b[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+\b/.test(message);
+}
+
+function displayErrorMessage(detail: string | undefined): string {
+  if (!detail) return "Something went wrong. Please try again.";
+  return includesInternalSetupDetails(detail)
+    ? "This feature isn’t available right now. Please contact your workspace administrator."
+    : detail;
+}
+
 async function get<T>(path: string): Promise<T> {
   let response: Response;
   try {
     response = await fetch(apiUrl(path), { credentials: "include" });
   } catch {
-
-
-    throw new ApiError("Can't reach the API. Is the server running?", 0);
+    throw new ApiError("We couldn’t connect just now. Please try again in a moment.", 0);
   }
   if (!response.ok) {
-    throw new ApiError(`Request failed (${response.status})`, response.status);
+    const payload = (await response.json().catch(() => null)) as { detail?: string } | null;
+    throw new ApiError(displayErrorMessage(payload?.detail), response.status);
   }
   return (await response.json()) as T;
 }
@@ -61,11 +70,11 @@ async function mutate<T>(path: string, method: "POST" | "DELETE", body?: unknown
       body: body === undefined ? undefined : JSON.stringify(body),
     });
   } catch {
-    throw new ApiError("Can't reach the API. Is the server running?", 0);
+    throw new ApiError("We couldn’t connect just now. Please try again in a moment.", 0);
   }
   if (!response.ok) {
     const payload = (await response.json().catch(() => null)) as { detail?: string } | null;
-    throw new ApiError(payload?.detail ?? `Request failed (${response.status})`, response.status);
+    throw new ApiError(displayErrorMessage(payload?.detail), response.status);
   }
   return (await response.json()) as T;
 }
@@ -78,6 +87,26 @@ export const api = {
   me: () => get<DashboardUser | null>("/api/auth/me"),
   login: (email: string, password: string) =>
     mutate<{ user: DashboardUser }>("/api/auth/login", "POST", { email, password }),
+  requestSignupOtp: async (email: string) => {
+    const result = await mutate<{ status: string; message: string }>(
+      "/api/auth/signup/otp",
+      "POST",
+      { email },
+    );
+    return {
+      ...result,
+      message: includesInternalSetupDetails(result.message)
+        ? "We couldn’t send a verification code right now. Please try again later."
+        : result.message,
+    };
+  },
+  signup: (email: string, code: string, password: string, workspaceName: string) =>
+    mutate<{ user: DashboardUser }>("/api/auth/signup", "POST", {
+      email,
+      code,
+      password,
+      workspace_name: workspaceName,
+    }),
   logout: () => mutate<{ status: string }>("/api/auth/logout", "POST"),
   changePassword: (currentPassword: string, newPassword: string) =>
     mutate<{ status: string }>("/api/auth/password", "POST", {
@@ -105,6 +134,18 @@ export const api = {
     mutate<{ status: string }>(`/api/companies/${encodeURIComponent(companyId)}/documents`, "POST", document),
   deleteDocument: (companyId: string, documentId: number) =>
     mutate<{ deleted: boolean }>(`/api/companies/${encodeURIComponent(companyId)}/documents/${documentId}`, "DELETE"),
+  phoneRoutes: (companyId: string) =>
+    get<import("./types").PhoneRoute[]>(`/api/companies/${encodeURIComponent(companyId)}/phone-routes`),
+  addPhoneRoute: (companyId: string, phoneNumber: string) =>
+    mutate<import("./types").PhoneRoute>(`/api/companies/${encodeURIComponent(companyId)}/phone-routes`, "POST", { phone_number: phoneNumber }),
+  removePhoneRoute: (companyId: string, routeId: number) =>
+    mutate<{ removed: boolean }>(`/api/companies/${encodeURIComponent(companyId)}/phone-routes/${routeId}`, "DELETE"),
+  agentTest: (companyId: string) =>
+    get<AgentTestSnapshot>(`/api/companies/${encodeURIComponent(companyId)}/agent-test`),
+  startAgentTest: (companyId: string) =>
+    mutate<AgentTestCredentials>(`/api/companies/${encodeURIComponent(companyId)}/agent-test/start`, "POST"),
+  stopAgentTest: (companyId: string) =>
+    mutate<{ stopped: boolean }>(`/api/companies/${encodeURIComponent(companyId)}/agent-test/stop`, "POST"),
   products: (companyId: string) =>
     get<Product[]>(`/api/companies/${encodeURIComponent(companyId)}/products`),
   saveProduct: (companyId: string, product: Product) =>

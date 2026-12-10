@@ -437,6 +437,67 @@ MIGRATION_STATEMENTS: list[str] = [
     """,
     "CREATE INDEX IF NOT EXISTS dashboard_sessions_expiry_idx ON dashboard_sessions (expires_at)",
     """
+    CREATE TABLE IF NOT EXISTS dashboard_signup_otps (
+        email         TEXT PRIMARY KEY,
+        code_hash     TEXT NOT NULL,
+        attempts      INTEGER NOT NULL DEFAULT 0 CHECK (attempts >= 0),
+        expires_at    TIMESTAMPTZ NOT NULL,
+        last_sent_at  TIMESTAMPTZ NOT NULL,
+        created_at    TIMESTAMPTZ NOT NULL DEFAULT now()
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS dashboard_signup_rate_limits (
+        bucket_hash       TEXT PRIMARY KEY,
+        window_started_at TIMESTAMPTZ NOT NULL,
+        attempts          INTEGER NOT NULL DEFAULT 0 CHECK (attempts >= 0)
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS company_inbound_phone_routes (
+        id                    BIGSERIAL PRIMARY KEY,
+        company_id            TEXT NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+        phone_number          TEXT NOT NULL UNIQUE,
+        livekit_trunk_id      TEXT NOT NULL,
+        livekit_dispatch_id   TEXT NOT NULL,
+        owns_livekit_trunk    BOOLEAN NOT NULL DEFAULT false,
+        owns_livekit_dispatch BOOLEAN NOT NULL DEFAULT false,
+        created_at            TIMESTAMPTZ NOT NULL DEFAULT now(),
+        UNIQUE (company_id, phone_number)
+    )
+    """,
+    "CREATE INDEX IF NOT EXISTS company_inbound_routes_company_idx "
+    "ON company_inbound_phone_routes (company_id, created_at DESC)",
+    """
+    CREATE TABLE IF NOT EXISTS agent_test_workspaces (
+        company_id TEXT PRIMARY KEY REFERENCES companies(id) ON DELETE CASCADE,
+        sandbox_company_id TEXT NOT NULL UNIQUE,
+        used_seconds INTEGER NOT NULL DEFAULT 0 CHECK (used_seconds >= 0),
+        active_session_id UUID,
+        latest_session_id UUID,
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS agent_test_sessions (
+        id UUID PRIMARY KEY,
+        company_id TEXT NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+        sandbox_company_id TEXT NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+        room_name TEXT NOT NULL UNIQUE,
+        call_id TEXT,
+        conversation_id TEXT,
+        status TEXT NOT NULL DEFAULT 'starting'
+            CHECK (status IN ('starting','active','completed','expired','failed')),
+        allocated_seconds INTEGER NOT NULL CHECK (allocated_seconds > 0),
+        consumed_seconds INTEGER NOT NULL DEFAULT 0 CHECK (consumed_seconds >= 0),
+        created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+        started_at TIMESTAMPTZ,
+        ended_at TIMESTAMPTZ
+    )
+    """,
+    "CREATE INDEX IF NOT EXISTS agent_test_sessions_company_idx "
+    "ON agent_test_sessions (company_id, created_at DESC)",
+    """
     CREATE TABLE IF NOT EXISTS appointment_reminders (
         id              BIGSERIAL PRIMARY KEY,
         appointment_id  BIGINT NOT NULL REFERENCES appointments(id) ON DELETE CASCADE,

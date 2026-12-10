@@ -90,7 +90,9 @@ async def list_companies() -> list[Company]:
                   appointment_location, meeting_url,
                   timezone, languages, greeting, instructions,
                   escalation_phone, escalation_email, active
-           FROM companies ORDER BY name"""
+           FROM companies
+           WHERE id NOT IN (SELECT sandbox_company_id FROM agent_test_workspaces)
+           ORDER BY name"""
     )
     return [_company(row) for row in rows]
 async def get_company(company_id: str) -> Company:

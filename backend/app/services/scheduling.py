@@ -81,6 +81,7 @@ async def available_slots(
     google_calendar_id: str | None = None,
     google_calendars: list[dict[str, Any]] | None = None,
     staff_calendar_id: str | None = None,
+    check_calendar_provider: bool = True,
 ) -> list[Slot]:
     """Next few free slots in the company's timezone.
     Availability is advisory; the company-and-calendar-scoped exclusion
@@ -130,7 +131,7 @@ async def available_slots(
         if not calendar_options:
             return []
     busy_by_calendar: dict[str, list[tuple[datetime, datetime]]] = {}
-    if calendar_options:
+    if calendar_options and check_calendar_provider:
         from app.services import google_calendar
         busy_by_calendar = await google_calendar.busy_intervals_by_calendar(
                 calendar_ids=[item["calendar_id"] for item in calendar_options],
@@ -230,6 +231,7 @@ async def book(
     timezone: str | None = None,
     calendar_id: str | None = None,
     calendar_name: str | None = None,
+    is_test: bool = False,
 ) -> Appointment:
     """Reserve a slot, or raise if someone else took it first."""
     if starts_at.tzinfo is None:
@@ -266,7 +268,7 @@ async def book(
         if not selected_calendar_id and company.google_calendar_id:
             selected_calendar_id = company.google_calendar_id
     ends_at = starts_at + timedelta(minutes=SLOT_MINUTES)
-    if selected_calendar_id:
+    if selected_calendar_id and not is_test:
         from app.services import google_calendar
         busy = await google_calendar.busy_intervals(
             calendar_id=selected_calendar_id,
@@ -334,7 +336,7 @@ async def book(
             int(row["id"]), str(company_id or "default")
         ),
     )
-    if selected_calendar_id and company:
+    if selected_calendar_id and company and not is_test:
         from app.services import google_calendar
         event_id: str | None = None
         try:
@@ -683,7 +685,11 @@ async def send_due_reminders(*, now: datetime | None = None) -> int:
                       customer_email, timezone, calendar_name
                FROM appointments
                WHERE status='confirmed'
-                 AND starts_at BETWEEN :window_start AND :window_end""",
+                 AND starts_at BETWEEN :window_start AND :window_end
+                 AND NOT EXISTS (
+                     SELECT 1 FROM agent_test_workspaces test_workspace
+                     WHERE test_workspace.sandbox_company_id=appointments.company_id
+                 )""",
             window_start=center - timedelta(minutes=2),
             window_end=center + timedelta(minutes=2),
         )

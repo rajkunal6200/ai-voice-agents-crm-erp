@@ -20,6 +20,8 @@ services:
         value: owner@example.com
       - key: DASHBOARD_BOOTSTRAP_PASSWORD
         generateValue: true
+      - key: DASHBOARD_OTP_SECRET
+        generateValue: true
       - key: APPOINTMENT_LINK_SECRET
         generateValue: true
       - key: DASHBOARD_ALLOWED_ORIGINS
@@ -38,6 +40,10 @@ services:
     rootDir: frontend
     buildCommand: npm ci && npm run build
     staticPublishPath: dist
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html
     autoDeployTrigger: checksPass
     envVars:
       - key: NODE_VERSION

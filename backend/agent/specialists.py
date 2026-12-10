@@ -403,6 +403,7 @@ as asking.
             google_calendar_id=company.google_calendar_id if company else None,
             google_calendars=company.google_calendars if company else None,
             staff_calendar_id=selected_calendar_id,
+            check_calendar_provider=not state.is_test,
         )
         context.userdata.offered_slots = {
             i: slot.starts_at for i, slot in enumerate(slots, start=1)
@@ -457,6 +458,7 @@ as asking.
             timezone=state.company.timezone if state.company else "UTC",
             calendar_id=state.offered_calendars.get(slot_id, (None, None))[0],
             calendar_name=state.offered_calendars.get(slot_id, (None, None))[1],
+            is_test=state.is_test,
         )
         company = state.company
         zone = ZoneInfo(company.timezone if company else "UTC")
@@ -476,7 +478,7 @@ as asking.
             f"Your appointment with {company_name}{staff} is confirmed for "
             f"{local_time.strftime('%A, %d %B %Y at %-I:%M %p %Z')}.{details_block}"
         )
-        if company:
+        if company and not state.is_test:
             manage_link = management_url(appointment.id, company.id)
             if manage_link:
                 confirmation += f"\nCancel or reschedule: {manage_link}"
@@ -486,26 +488,27 @@ as asking.
         customer_email = state.customer_email or (
             state.contact.email if state.contact else "Not provided"
         )
-        await channels.notify_company_status(
-            company_id=company.id if company else "default",
-            appointment_id=appointment.id,
-            conversation_id=state.conversation_id,
-            subject=f"Appointment booked — {company_name}",
-            body=(
-                f"Appointment ID: {appointment.id}\n"
-                f"Customer: {customer_name}\n"
-                f"Phone: {state.caller_phone or 'Not provided'}\n"
-                f"Email: {customer_email}\n"
-                f"When: {local_time.strftime('%A, %d %B %Y at %-I:%M %p %Z')}\n"
-                f"Staff calendar: {appointment.calendar_name or 'Not assigned'}\n"
-                f"Notes: {notes or 'None'}"
-            ),
-        )
+        if not state.is_test:
+            await channels.notify_company_status(
+                company_id=company.id if company else "default",
+                appointment_id=appointment.id,
+                conversation_id=state.conversation_id,
+                subject=f"Appointment booked — {company_name}",
+                body=(
+                    f"Appointment ID: {appointment.id}\n"
+                    f"Customer: {customer_name}\n"
+                    f"Phone: {state.caller_phone or 'Not provided'}\n"
+                    f"Email: {customer_email}\n"
+                    f"When: {local_time.strftime('%A, %d %B %Y at %-I:%M %p %Z')}\n"
+                    f"Staff calendar: {appointment.calendar_name or 'Not assigned'}\n"
+                    f"Notes: {notes or 'None'}"
+                ),
+            )
         notifications: list[int] = []
         customer_email = state.customer_email or (
             state.contact.email if state.contact else None
         )
-        if customer_email:
+        if customer_email and not state.is_test:
             notifications.append(await channels.queue_notification(
                 channel="email",
                 recipient=customer_email,
@@ -515,7 +518,7 @@ as asking.
                 appointment_id=appointment.id,
                 conversation_id=state.conversation_id,
             ))
-        if state.caller_phone:
+        if state.caller_phone and not state.is_test:
             notifications.append(await channels.queue_notification(
                 channel="sms",
                 recipient=state.caller_phone,
@@ -726,7 +729,7 @@ as asking.
             f"{local_time.strftime('%A, %d %B at %-I:%M %p %Z')} was cancelled."
         )
         notifications: list[int] = []
-        if appointment.get("customer_email"):
+        if appointment.get("customer_email") and not state.is_test:
             notifications.append(await channels.queue_notification(
                 channel="email",
                 recipient=str(appointment["customer_email"]),
@@ -736,7 +739,7 @@ as asking.
                 appointment_id=appointment_id,
                 conversation_id=state.conversation_id,
             ))
-        if appointment.get("customer_phone"):
+        if appointment.get("customer_phone") and not state.is_test:
             notifications.append(await channels.queue_notification(
                 channel="sms",
                 recipient=str(appointment["customer_phone"]),
