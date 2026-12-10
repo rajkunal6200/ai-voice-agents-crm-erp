@@ -1,7 +1,10 @@
-# --- Secrets ---
+# --- Secrets and local configuration ---
 .env
 .env.*
+**/.env
+**/.env.*
 !.env.example
+!**/.env.example
 *.pem
 *.key
 *.p12
@@ -19,6 +22,9 @@ __pycache__/
 htmlcov/
 .tox/
 .nox/
+*.sqlite
+*.sqlite3
+*.db
 
 # --- uv / venv ---
 .venv/
@@ -42,3 +48,7 @@ ngrok.log
 # --- Node / dashboard ---
 node_modules/
 dist/
+.vite/
+coverage/
+playwright-report/
+test-results/

@@ -14,7 +14,13 @@ docker compose up -d
 ```
 
 Set `DASHBOARD_BOOTSTRAP_EMAIL` and a private
-`DASHBOARD_BOOTSTRAP_PASSWORD` in `backend/.env`, then start the backend:
+`DASHBOARD_BOOTSTRAP_PASSWORD` in `backend/.env`. To enable email signup, set
+`DASHBOARD_OTP_SECRET` to a unique 64-character random value. Generate one with
+`python -c "import secrets; print(secrets.token_hex(32))"`. Then configure
+`NOTIFICATION_EMAIL_API_URL`, or configure Gmail with `GMAIL_SMTP_USER` and a
+Google App Password in `GMAIL_APP_PASSWORD`. Gmail also requires 2-Step
+Verification; its default host and port are `smtp.gmail.com:587`. Save the
+file, then start the backend:
 
 ```bash
 cd backend
@@ -22,7 +28,6 @@ uv sync --locked
 uv run python -m app.db
 uv run python -m scripts.seed_erp
 uv run python -m scripts.seed_knowledge
-uv run python -m scripts.seed_demo_call
 uv run uvicorn app.main:app --reload
 ```
 
@@ -36,9 +41,23 @@ npm run dev
 
 Open `http://localhost:5175` and sign in with the bootstrap account. Postgres
 runs on host port `5434`. The first knowledge-base seed downloads a local
-embedding model. The local dashboard, inventory, orders, appointments, and
-sample call history can be explored without LiveKit or external provider
-credentials.
+embedding model. The sample ERP and knowledge data belongs to the `default`
+company. It does not populate new signup workspaces; those start with no calls,
+orders, appointments, or products. If you want synthetic call history in the
+default company, run `uv run python -m scripts.seed_demo_call` from `backend/`.
+This optional demo seeder adds a synthetic failed call as well as a successful
+one; it does not contact HubSpot or place a phone call.
+
+The signup form sends a short-lived email code. A verified signup creates a
+separate company workspace and a manager account scoped to that workspace;
+dashboard API requests for that account cannot read another company's data.
+Signup stays unavailable until the OTP secret and an email delivery provider
+are set.
+
+To verify sign-up, open `http://localhost:5175/signup`, enter an email address
+you can access, and request a code. Check the inbox and spam folder. The health
+route only checks that the API is alive; it does not check email delivery. The
+OTP request is rate-limited, so wait for the resend cooldown before retrying.
 
 Live voice, HubSpot sync, external calendar events, WhatsApp delivery, and
 email/SMS delivery remain disconnected until configured. The API health route
@@ -110,7 +129,10 @@ start with one inbound test call. For outbound, inspect the target list with
 `--limit 1`. Evals score model tool selection separately from deterministic
 tests and require an inference provider.
 
-## Local verification record — 2026-12-05
+## Previous local verification — 2026-12-05
+
+This is a historical run, not a current release sign-off. Repeat the checks
+above before releasing a new build.
 
 - Applied the schema to the local `voice_crm` database; demo data was already
   present.

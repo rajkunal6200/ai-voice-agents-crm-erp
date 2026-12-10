@@ -27,6 +27,19 @@ Set a private dashboard bootstrap password in `backend/.env` before starting
 the API. External provider credentials are optional for the local dashboard
 and mocked provider tests.
 
+The root `.env.example` is the sanitized template; `backend/.env` is ignored by
+Git and holds local credentials. To exercise `/signup`, configure a random
+`DASHBOARD_OTP_SECRET` and either `GMAIL_SMTP_USER` plus `GMAIL_APP_PASSWORD`
+or `NOTIFICATION_EMAIL_API_URL`, then restart the API. Generate a 64-character
+OTP secret with `python -c "import secrets; print(secrets.token_hex(32))"`.
+Gmail needs a Google App Password and 2-Step Verification. See
+[Dashboard sign-up](backend/README.md#dashboard-sign-up).
+
+The `seed_erp` and `seed_knowledge` commands are optional local demo data for
+the `default` company. Signup creates a separate empty workspace. The optional
+`seed_demo_call` command adds synthetic calls, including a simulated failure,
+to `default`; do not run it when you want the default dashboard to remain empty.
+
 ## Run checks
 
 Run backend commands from `backend/` and frontend commands from `frontend/`. Start Postgres from the repository root.
@@ -48,6 +61,7 @@ Evals are separate from unit tests. They exercise model behavior, require an inf
 ## Engineering conventions
 
 - Read runtime configuration through `app.config.settings`; keep secrets out of source control.
+- Keep company records scoped by `company_id`; new signup workspaces must not inherit the `default` demo data.
 - Keep `backend/app/services/` independent of LiveKit. Translate service errors at the agent tool boundary.
 - Use asynchronous I/O for database and HTTP operations.
 - Put related database writes in a transaction. Preserve database constraints that protect stock and booking availability under concurrent requests.

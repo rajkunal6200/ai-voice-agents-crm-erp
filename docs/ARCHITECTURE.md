@@ -47,6 +47,18 @@ Services do not depend on LiveKit. They raise domain errors from `backend/app/er
 
 PostgreSQL stores company profiles, inventory, orders, appointments, conversations, calls, notifications, and audit events. Business queries use company identifiers to scope data. Database constraints protect concurrent operations such as stock reservations and appointment bookings; related multi-statement updates use transactions.
 
+Email sign-up verifies a short-lived code before creating a company and its
+first manager account in one transaction. The new company starts without sample
+calls or business records. Demo seeders use the separate `default` company;
+company-scoped API queries keep those records out of signup workspaces. The
+bootstrap owner account is a global administrator, separate from customer
+workspaces.
+
+HubSpot is an optional adapter. When a company has no HubSpot token, the worker
+skips CRM requests and continues with local call and ERP data. When a token is
+configured, provider errors are handled as integration failures and do not
+invalidate locally stored call history.
+
 Schema creation and additive updates currently live in `backend/app/db.py`. The approach supports the current schema but does not provide a versioned migration history. For destructive schema changes, backfills, renames, or rollback requirements, adopt a migration tool before making the change.
 
 ## Agent modes and observability

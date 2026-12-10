@@ -2,6 +2,10 @@
 
 A multi-company customer service application with a LiveKit voice agent, a FastAPI backend, and a React dashboard. PostgreSQL stores company settings, inventory, orders, appointments, knowledge documents, conversations, and call history. Optional adapters connect HubSpot, Google Calendar, WhatsApp, email, and SMS services.
 
+People can create an account at `/signup` after email verification. Each signup
+gets a new, private workspace with no sample calls or business records; the
+bootstrap owner account remains the administrator for all workspaces.
+
 ## Project structure
 
 ```text
@@ -47,7 +51,6 @@ uv sync --locked
 uv run python -m app.db
 uv run python -m scripts.seed_erp
 uv run python -m scripts.seed_knowledge
-uv run python -m scripts.seed_demo_call
 uv run uvicorn app.main:app --reload
 ```
 
@@ -60,10 +63,35 @@ npm run dev
 ```
 
 Open `http://localhost:5175` and sign in with the bootstrap email and password
-from `backend/.env`. The API runs at `http://localhost:8000`. The local
-database-backed dashboard works without external provider credentials. Live
-voice and external integrations need their own configuration; see [provider
-setup](docs/INTEGRATIONS.md).
+from `backend/.env`, or open `http://localhost:5175/signup` to create a private
+workspace. The local API runs at `http://localhost:8000` and the dashboard at
+`http://localhost:5175`. The database seed commands above add sample products
+and knowledge to the `default` workspace only; they do not fill new signup
+workspaces. The local dashboard works without external provider credentials.
+Live voice and external integrations need their own configuration; see
+[provider setup](docs/INTEGRATIONS.md).
+
+### Enable email sign-up locally
+
+In `backend/.env`, set `DASHBOARD_OTP_SECRET` to a unique 64-character random
+value. Generate one with:
+
+```bash
+python -c "import secrets; print(secrets.token_hex(32))"
+```
+
+For Gmail delivery, set `GMAIL_SMTP_USER` to the sending address and
+`GMAIL_APP_PASSWORD` to a Google App Password with spaces removed. Keep the
+default `GMAIL_SMTP_HOST=smtp.gmail.com` and `GMAIL_SMTP_PORT=587`; Gmail
+2-Step Verification must be enabled. Alternatively, configure
+`NOTIFICATION_EMAIL_API_URL` for an email delivery service. If both delivery
+options are set, the email bridge is used. Restart the API after changing
+`backend/.env`, then open `/signup` and request a code. Codes expire after ten
+minutes. See [Backend setup](backend/README.md#dashboard-sign-up) for details.
+
+If you want sample call history in the `default` workspace, run
+`uv run python -m scripts.seed_demo_call` from `backend/`. It creates synthetic
+demo calls and is not part of normal setup or signup.
 
 ## Voice agent testing
 

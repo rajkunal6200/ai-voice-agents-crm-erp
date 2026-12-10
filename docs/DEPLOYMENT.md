@@ -10,10 +10,24 @@ The repository includes a Render Blueprint for a temporary public demo. It creat
 4. Create the Blueprint and wait for the API and dashboard builds to finish. Render generates the bootstrap password; no local `.env` credentials are copied to Render.
 5. In the API service's Environment page, reveal `DASHBOARD_BOOTSTRAP_PASSWORD`. Sign in at `https://ai-voice-agents-crm-erp-dashboard.onrender.com` with `owner@example.com` and that generated password.
 
-The Blueprint initializes the schema and adds the sample ERP catalogue when the API starts. It does not configure LiveKit, telephony, HubSpot, calendar, WhatsApp, email, or SMS credentials.
+The Blueprint initializes the schema and adds sample ERP records to the
+`default` company when the API starts. It does not add demo calls or configure
+LiveKit, telephony, HubSpot, calendar, WhatsApp, email, or SMS credentials.
+New signups receive a new, private workspace with no demo activity. The
+bootstrap owner remains the cross-company administrator.
+
+The Blueprint generates `DASHBOARD_OTP_SECRET` automatically, but sign-up
+email delivery must also be configured on the API service. For Gmail, add
+`GMAIL_SMTP_USER` and a Google App Password in `GMAIL_APP_PASSWORD`; enable
+2-Step Verification for that Google account. The defaults are
+`GMAIL_SMTP_HOST=smtp.gmail.com` and `GMAIL_SMTP_PORT=587`. Alternatively, set
+`NOTIFICATION_EMAIL_API_URL` to an email delivery bridge; it takes priority if
+both options are configured. After saving the settings, redeploy or restart
+the API, then verify the flow from `/signup` using an inbox you can access.
+Health checks do not test email delivery.
 
 ## Free-plan limits
 
 Render's free web services can sleep after inactivity. The free PostgreSQL database expires 30 days after creation and has no backups. Render also bills outbound bandwidth or build-pipeline usage above the included amounts if a payment method is attached; without one, it suspends the affected services instead. Keep the deployment on free plans, do not add a payment method, and do not store important data in this demo database.
 
-The voice agent is not part of this deployment. LiveKit Inference and telephony can incur provider charges.
+The voice agent worker is not part of this deployment. The dashboard's browser test-call panel needs the API's LiveKit credentials and a separately running worker; LiveKit inference can incur provider charges. Phone routes also need a configured SIP carrier.

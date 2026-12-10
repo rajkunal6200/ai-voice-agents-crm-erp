@@ -38,16 +38,49 @@ uv sync --locked
 uv run python -m app.db
 uv run python -m scripts.seed_erp
 uv run python -m scripts.seed_knowledge
-uv run python -m scripts.seed_demo_call
 uv run uvicorn app.main:app --reload
 ```
 
-The API listens on `http://localhost:8000`. The Compose database listens on host port `5434`. The first `seed_knowledge` run downloads the local embedding model; it does not require an embedding API key.
+The API listens on `http://localhost:8000`. The Compose database listens on
+host port `5434`. The first `seed_knowledge` run downloads the local embedding
+model; it does not require an embedding API key. The sample ERP and knowledge
+seeders add data to the `default` company only. A company created through
+`/signup` starts empty and remains isolated from that sample data.
 
 The owner account is created from `DASHBOARD_BOOTSTRAP_EMAIL` and
 `DASHBOARD_BOOTSTRAP_PASSWORD` the first time the API starts. Change the example
 password before use. Start the frontend separately using
 [frontend/README.md](../frontend/README.md).
+
+## Dashboard sign-up
+
+Public sign-up is available at `/signup`. Before requesting email codes, set a
+unique 64-character `DASHBOARD_OTP_SECRET` in `backend/.env`. Generate it with:
+
+```bash
+python -c "import secrets; print(secrets.token_hex(32))"
+```
+
+Choose one email delivery option:
+
+- **Gmail SMTP:** Set `GMAIL_SMTP_USER` to the sender address and
+  `GMAIL_APP_PASSWORD` to a Google App Password with spaces removed. The
+  defaults are `GMAIL_SMTP_HOST=smtp.gmail.com` and `GMAIL_SMTP_PORT=587`.
+  Enable 2-Step Verification on the Google account before creating its App
+  Password; a regular account password will not work.
+- **Email bridge:** Set `NOTIFICATION_EMAIL_API_URL` to the delivery endpoint.
+  When this is set, it takes priority over Gmail SMTP.
+
+Restart the API after changing `backend/.env`. Open the dashboard's `/signup`
+page, enter an email address, and choose **Email me a code**. Codes expire
+after ten minutes and can be resent after the cooldown. The endpoint returns a
+generic response to protect account privacy. If no code arrives, check the
+inbox and spam folder, then verify the delivery settings before requesting a
+new one.
+
+Sign-up creates a new company and a manager account scoped to that company.
+The company begins with no calls, appointments, orders, or sample products. The
+bootstrap owner is separate and can administer all companies.
 
 ## Run and test the voice agent
 
@@ -63,7 +96,11 @@ password before use. Start the frontend separately using
 
 4. Type a customer request, such as a question about sample inventory or an order. Confirm that the agent responds and uses the relevant tool.
 
-Text mode is the first check for tool selection and business logic. LiveKit Inference usage can be billed by the provider. HubSpot is optional; without it, CRM-specific lookups and writes are unavailable, while local ERP data remains available.
+Text mode is the first check for tool selection and business logic. LiveKit Inference usage can be billed by the provider. HubSpot is optional: without a company token, CRM lookups and writes are skipped and local ERP data remains available. A configured HubSpot account can still be unavailable during a provider outage.
+
+### Dashboard browser microphone test
+
+Company setup includes **Test Your Agent** above **Phone numbers**. It needs `LIVEKIT_URL`, `LIVEKIT_API_KEY`, and `LIVEKIT_API_SECRET` on the API plus a running agent worker (`uv run python -m agent.main start`). The dashboard must be served from localhost or HTTPS so the browser can request microphone access. Each workspace gets five minutes total, shared across its test calls; a started call uses at least 15 seconds. The agent works from an isolated copy of that workspace's settings, products, knowledge, and appointment hours; test bookings, orders, and tickets appear in the panel and are cleared from that copy before the next test. Test calls do not touch live calendars or CRM records or send customer notifications. Callers can interrupt the agent; it stops speaking, listens, and then responds to the new point while keeping the unfinished request in context. LiveKit inference usage can still be billed.
 
 ### Voice conversation through the local microphone
 
@@ -77,7 +114,7 @@ Allow microphone access and speak a test request. On Linux, install PortAudio (`
 
 ### Inbound phone call
 
-A real inbound call needs a LiveKit project, a phone number or SIP carrier route, and a reachable agent worker.
+A real inbound call needs a LiveKit project, a phone number or SIP carrier route, and a reachable agent worker. Company managers can add an existing number from **Company setup → Phone numbers**; the API needs `LIVEKIT_URL`, `LIVEKIT_API_KEY`, and `LIVEKIT_API_SECRET`. The dashboard configures LiveKit routing but does not purchase numbers or change settings in Twilio or another carrier.
 
 1. Configure LiveKit and SIP carrier settings in `backend/.env`.
 2. From `backend/`, create or inspect the inbound route. Replace the example
@@ -118,13 +155,17 @@ A real outbound call can incur provider charges and contact a real person. Do no
 
 ### Dashboard smoke test without a call
 
-If you only need a call history row for a dashboard walkthrough, run:
+For an optional dashboard walkthrough, run:
 
 ```bash
 uv run python -m scripts.seed_demo_call
 ```
 
-This creates sample local history and does not place a call.
+This creates synthetic successful and failed calls in the `default` company; it
+does not place a call or contact HubSpot. The failed row contains a simulated
+provider error for the demo. Do not run this seeder when you want an empty
+default dashboard. New signup workspaces are separate and stay empty either
+way.
 
 ## Tests and code checks
 

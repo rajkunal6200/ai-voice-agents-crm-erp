@@ -14,8 +14,36 @@ HubSpot while order lookup matches the same number in Postgres, so seeding them
 from separate lists produces a caller the agent greets by name but whose order
 it cannot find — which reads as an agent bug rather than a fixture mismatch.
 
+The ERP seeder writes sample products and orders to the `default` company only.
+The separate `seed_demo_call` command also writes to `default` and creates
+synthetic successful and failed call history; one error entry is deliberately
+simulated for demonstration. Neither seeder runs during signup. New workspaces
+begin empty and do not inherit the default company's sample data.
+
 `seed_hubspot` matches on phone before creating, so it is safe to re-run
 against a real portal. `--dry-run` prints what it would write.
+
+## Dashboard email sign-up
+
+The public `/signup` page verifies an email address before creating a workspace.
+Set `DASHBOARD_OTP_SECRET` in `backend/.env` to a unique random value; use 64
+hexadecimal characters, generated with:
+
+```bash
+python -c "import secrets; print(secrets.token_hex(32))"
+```
+
+Configure either `NOTIFICATION_EMAIL_API_URL` or Gmail SMTP. For Gmail, set
+`GMAIL_SMTP_USER` and `GMAIL_APP_PASSWORD`; the latter must be a Google App
+Password, not the account password. Enable 2-Step Verification first. The
+default host and port are `GMAIL_SMTP_HOST=smtp.gmail.com` and
+`GMAIL_SMTP_PORT=587`. If both delivery options are configured, the email
+bridge takes priority. Restart the API after changing environment settings.
+
+The verification code expires after ten minutes. Requests are rate-limited,
+and responses are generic so the endpoint does not reveal whether an email is
+already registered. The `/api/health` endpoint checks only API liveness; use the
+signup page with an inbox you can access to verify delivery.
 
 ## HubSpot
 
@@ -30,7 +58,10 @@ set `HUBSPOT_COMPANY_TOKENS_JSON` to a JSON object keyed by company ID, for
 example `{"clinic-one":"pat-…","retail-co":"pat-…"}`. Use a separate
 HubSpot portal token for each company to keep contacts and deals isolated. The
 dashboard reports whether a token is configured but never accepts or shows the
-secret. Restart the API and agent after changing deployment secrets.
+secret. HubSpot is optional: with no token, CRM calls are skipped and local call
+history and ERP data remain available. A 503 can come only from a configured
+CRM request that fails. Restart the API and agent after changing deployment
+secrets.
 
 ## Local audio testing
 
@@ -49,7 +80,7 @@ device goes through PipeWire or PulseAudio, which converts transparently.
 
 ## Voice and phone setup
 
-Use a number supported by your LiveKit project or connect a carrier through a SIP trunk. The carrier must route calls to the LiveKit project before the agent can answer them:
+Use a number supported by your LiveKit project or connect a carrier through a SIP trunk. The carrier must route calls to the LiveKit project before the agent can answer them. Inbound trunks and dispatch rules can now be configured from **Company setup → Phone numbers** after the API has LiveKit credentials. The CLI remains available for administrators:
 
 ```bash
 uv run python -m scripts.setup_telephony --show
@@ -78,22 +109,28 @@ dispatch rule and worker configuration aligned.
 
 ## Company setup and channels
 
-The API and dashboard support separate company profiles. After starting the
-database and API, use **Add company** in the dashboard to set the company ID,
+The API and dashboard support separate company profiles. Each verified signup
+creates an empty company and a manager account scoped to it. The bootstrap
+owner can add more companies with **Add company**. Set each company's ID,
 greeting, instructions, timezone, supported language codes, staff calendars,
 appointment address or meeting link, WhatsApp sender ID, and escalation
-contacts. Add verified company facts in that company's
-Knowledge base tab. Each company's documents, conversations, calls, and
-appointments are scoped to its company ID. New phone numbers can be routed to
-their profile with:
+contacts. Add verified company facts in that company's Knowledge base tab.
+Each company's documents, conversations, calls, appointments, and phone routes
+are scoped to its company ID. Add an inbound number in E.164 format from the
+company's **Phone numbers** panel; the dashboard creates the LiveKit SIP trunk
+and dispatch rule and prevents a number already claimed by another workspace
+from being assigned again. This does not buy a phone number or configure the
+carrier's side: buy or port the number with Twilio or another carrier, then
+route that number's SIP traffic to the LiveKit project.
+
+Administrators can still set up a route from the command line:
 
 ```bash
 uv run python -m scripts.setup_telephony --inbound +14155550123 --company-id clinic-one
 ```
 
-The dispatch rule stores the company ID when it is created. If a rule already
-exists for that trunk, the setup script leaves it in place; change the routing
-in LiveKit Cloud before re-running setup if the company assignment must change.
+The dispatch rule stores the company ID when it is created. The dashboard
+refuses to adopt a LiveKit rule assigned to a different or unknown workspace.
 
 Use **Inventory & orders** in the dashboard to add each company's products,
 prices, and stock. A sale reserves stock and records its order in one database
@@ -143,10 +180,13 @@ status-change alerts; these emails use the configured email bridge or Gmail
 SMTP. Order fulfilment statuses can be updated from Inventory & orders.
 Repeating the current status does not send a duplicate alert.
 
-The dashboard's Overview shows 30-day call, booking, order, and sales totals,
-upcoming appointments, no-shows, open escalations, unresolved conversations,
-and speech/tool latency. Owners and managers can mark past confirmed bookings
-as no-shows; customer follow-up uses the configured notification channels.
+The dashboard's Overview presents eight business metrics: calls in the last
+24 hours and 30 days, bookings, upcoming appointments, orders, sales, open
+follow-ups, and satisfaction with the live-call count. It also shows recent
+calls, transcripts and actions, and customer feedback. Developer latency and
+raw error logs are not part of the Overview. Owners and managers can mark past
+confirmed bookings as no-shows; customer follow-up uses the configured
+notification channels.
 The Audit log records dashboard write actions that reach an API route and the
 route result, without storing request bodies, credentials, or message content.
 Completed call summaries are also emailed to the company's escalation email
@@ -174,11 +214,12 @@ can record `unpaid`, `pending`, `paid`, or `refunded`, and attach an externally
 hosted invoice URL. This is manual tracking: it does not create invoices,
 collect payments, or verify provider transactions.
 
-### Calendar and booking setup
+## Dashboard accounts and security
 
 The dashboard creates the first owner account on API startup from
 `DASHBOARD_BOOTSTRAP_EMAIL` and `DASHBOARD_BOOTSTRAP_PASSWORD`. Set both in
-`.env` (the password must have at least 12 characters) before starting the API.
+`backend/.env` (the password must have at least 12 characters) before starting
+the API.
 The owner can add company-scoped managers, support staff, and auditors. Managers
 can configure their company and manage its team; support staff can take over
 WhatsApp threads and update escalations; auditors have read-only access. Set
@@ -187,6 +228,8 @@ and set `ENVIRONMENT=production` so the session cookie is marked Secure.
 Sessions use an HttpOnly cookie and expire after `DASHBOARD_SESSION_HOURS`.
 Users can change their password from the account controls; doing so signs out
 the account's other sessions.
+
+## Calendar and booking setup
 
 For Google Calendar, create OAuth credentials with [offline access enabled](https://developers.google.com/identity/protocols/oauth2/web-server#offline)
 and grant `calendar.freebusy` and `calendar.events` access. Put the client ID, client
@@ -225,8 +268,10 @@ Rescheduling updates the calendar assignment and restarts the 24-hour and
 1-hour reminder schedule. Configure an email/SMS bridge or WhatsApp sender to
 deliver confirmations and reminders.
 
-The phone agent uses LiveKit's streaming voice pipeline and barge-in handling;
-zero latency is not technically achievable. A company with multiple configured
+The phone agent uses LiveKit's streaming voice pipeline and adaptive
+barge-in handling. When the caller interrupts, the agent yields, listens, and
+then responds with the new point and any unfinished request in context. Zero
+latency is not technically achievable. A company with multiple configured
 languages selects multilingual speech recognition, which can add latency and
 does not guarantee recognition of every language or mixed-language utterance.
 WhatsApp voice notes are downloaded and transcribed asynchronously. Text-based
