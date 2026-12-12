@@ -20,6 +20,7 @@ class Settings(BaseSettings):
     livekit_url: str = Field(default="", alias="LIVEKIT_URL")
     livekit_api_key: str = Field(default="", alias="LIVEKIT_API_KEY")
     livekit_api_secret: str = Field(default="", alias="LIVEKIT_API_SECRET")
+    agent_worker_url: str = Field(default="", alias="AGENT_WORKER_URL")
     sip_outbound_trunk_id: str = Field(default="", alias="SIP_OUTBOUND_TRUNK_ID")
     sip_outbound_trunks_json: str = Field(default="", alias="SIP_OUTBOUND_TRUNKS_JSON")
     sip_provider_address: str = Field(default="", alias="SIP_PROVIDER_ADDRESS")

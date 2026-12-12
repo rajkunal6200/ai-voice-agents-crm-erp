@@ -6,7 +6,7 @@ The repository includes a Render Blueprint for a temporary public demo. It creat
 
 1. Sign in to Render and choose **New > Blueprint**.
 2. Select `rajkunal6200/ai-voice-agents-crm-erp` on the `main` branch.
-3. Review the Blueprint resources. The API and database plans must remain **Free**.
+3. Review the Blueprint resources. The API, agent worker, and database plans must remain **Free**.
 4. Create the Blueprint and wait for the API and dashboard builds to finish. Render generates the bootstrap password; no local `.env` credentials are copied to Render.
 5. In the API service's Environment page, reveal `DASHBOARD_BOOTSTRAP_PASSWORD`. Sign in at `https://ai-voice-agents-crm-erp-dashboard.onrender.com` with `owner@example.com` and that generated password.
 
@@ -38,4 +38,4 @@ can access. Health checks do not test email delivery.
 
 Render's free web services can sleep after inactivity. The free PostgreSQL database expires 30 days after creation and has no backups. Render also bills outbound bandwidth or build-pipeline usage above the included amounts if a payment method is attached; without one, it suspends the affected services instead. Keep the deployment on free plans, do not add a payment method, and do not store important data in this demo database.
 
-The voice agent worker is not part of this deployment. The dashboard's browser test-call panel needs the API's LiveKit credentials and a separately running worker; LiveKit inference can incur provider charges. Phone routes also need a configured SIP carrier.
+The Blueprint includes a separate Free web service for the voice agent. It can sleep while idle; the API wakes it when someone starts a browser test call, so the first connection may take longer. The API and worker share the LiveKit credentials configured on the API service. LiveKit inference can incur provider charges. Phone routes also need a configured SIP carrier.

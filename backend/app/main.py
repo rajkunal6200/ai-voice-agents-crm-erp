@@ -24,6 +24,7 @@ from html import escape
 from typing import Any, cast
 from zoneinfo import ZoneInfo
 
+import httpx
 from fastapi import FastAPI, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse, JSONResponse, Response
@@ -54,6 +55,28 @@ from app.services.hubspot import HubSpotClient, hubspot_token_for_company
 log = get_logger(__name__)
 def _appointment_management_link(appointment_id: int, company_id: str) -> str | None:
     return appointment_links.management_url(appointment_id, company_id)
+
+
+async def _wake_agent_worker() -> None:
+    """Wake the on-demand Render worker before dispatching a browser test call."""
+    worker_url = settings.agent_worker_url.strip().rstrip("/")
+    if not worker_url:
+        return
+
+    deadline = asyncio.get_running_loop().time() + 120
+    async with httpx.AsyncClient(timeout=httpx.Timeout(15, connect=5)) as client:
+        while asyncio.get_running_loop().time() < deadline:
+            try:
+                response = await client.get(f"{worker_url}/")
+                if response.status_code == 200 and response.text.strip() == "OK":
+                    return
+            except httpx.HTTPError:
+                pass
+            await asyncio.sleep(3)
+
+    raise RuntimeError("The voice agent is still starting. Please try again in a moment.")
+
+
 def _allowed_dashboard_origin(origin: str | None) -> bool:
     allowed = {
         item.strip()
@@ -714,6 +737,10 @@ async def start_agent_test(company_id: str) -> Any:
                 )
             },
         )
+    try:
+        await _wake_agent_worker()
+    except RuntimeError as exc:
+        return JSONResponse(status_code=503, content={"detail": str(exc)})
     from livekit import api
 
     reservation: dict[str, Any] | None = None

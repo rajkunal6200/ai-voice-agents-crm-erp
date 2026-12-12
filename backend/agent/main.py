@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
+import os
 from typing import Any
 
 from dotenv import load_dotenv
@@ -52,7 +53,13 @@ def _prewarm(proc: Any) -> None:
         knowledge.load_model()
     except Exception as exc:
         log.warning("embedding_prewarm_failed", error=str(exc))
-server = AgentServer(setup_fnc=_prewarm)
+server = AgentServer(
+    setup_fnc=_prewarm,
+    # Render's free web instance needs an HTTP listener and sleeps while idle.
+    # Keep no warm child processes; start one only when a test call is dispatched.
+    port=int(os.environ.get("PORT", "8081")),
+    num_idle_processes=0,
+)
 AGENT_NAME = "voice-agent"
 SIP_PHONE_ATTRIBUTE = "sip.phoneNumber"
 SIP_CALL_ID_ATTRIBUTE = "sip.callID"
