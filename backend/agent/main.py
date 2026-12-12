@@ -129,7 +129,13 @@ def _build_session(state: CallState) -> AgentSession[CallState]:
             fallback=tts_fallback,
         ),
         turn_handling=TurnHandlingOptions(
-            turn_detection=inference.TurnDetector(),
+            # A self-hosted worker otherwise defaults to the local mini EOT
+            # model, which keeps about 108 MB resident and can push Render's
+            # 512 MB free instance over its memory limit. The cloud detector
+            # uses the same LiveKit credentials as STT/LLM/TTS and leaves the
+            # local fallback disabled so an inference outage degrades to the
+            # configured endpointing delay instead of loading that model.
+            turn_detection=inference.TurnDetector(version="v1", local_fallback=False),
             # Let the LLM prepare early, but wait for a confirmed user turn
             # before synthesizing audio. This avoids clipped speech from a
             # speculative reply to a transcript that is still changing.
