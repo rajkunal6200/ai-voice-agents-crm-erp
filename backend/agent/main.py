@@ -32,7 +32,7 @@ from agent.tooling import current_call_id
 from app.config import settings
 from app.observability.logging import bind_call_context, configure_logging, get_logger
 from app.observability.sentry import capture, init_error_reporting
-from app.services import agent_tests, calls, channels, companies, knowledge, telephony
+from app.services import agent_tests, calls, channels, companies, telephony
 from app.services.hubspot import (
     Contact,
     HubSpotClient,
@@ -43,20 +43,10 @@ load_dotenv()
 configure_logging()
 init_error_reporting()
 log = get_logger(__name__)
-def _prewarm(proc: Any) -> None:
-    """Load the embedding model before any call is assigned to this process.
-    It is a few seconds on first load. Paying that lazily means the first
-    caller to ask about the returns policy hears several seconds of silence,
-    so it happens here instead — synchronously, before the process takes work.
-    """
-    try:
-        knowledge.load_model()
-    except Exception as exc:
-        log.warning("embedding_prewarm_failed", error=str(exc))
 server = AgentServer(
-    setup_fnc=_prewarm,
-    # Render's free web instance needs an HTTP listener and sleeps while idle.
-    # Keep no warm child processes; start one only when a test call is dispatched.
+    # Render's free worker has a short LiveKit subprocess startup deadline.
+    # Keep child initialization light: the local knowledge embedding model is
+    # loaded lazily only if a caller asks a question that needs document search.
     port=int(os.environ.get("PORT", "8081")),
     num_idle_processes=0,
 )

@@ -35,9 +35,10 @@ class Passage:
     distance: float
 @lru_cache(maxsize=1)
 def _model() -> TextEmbedding:
-    """Load the embedding model once per process.
-    The first call downloads ~130MB and takes a few seconds, which is why the
-    worker warms it at startup rather than paying that cost mid-call.
+    """Load the model once per process, only when document search is needed.
+
+    Keeping this lazy lets the voice worker start and greet callers without
+    downloading a large local model during LiveKit's short process-init window.
     """
     from fastembed import TextEmbedding
     log.info("loading_embedding_model", model=EMBED_MODEL)
@@ -56,12 +57,6 @@ async def embed(texts: list[str]) -> list[list[float]]:
                 "someone who can help."
             ),
         ) from exc
-def load_model() -> None:
-    """Load the embedding model synchronously.
-    For the worker's prewarm hook, which runs before the process takes work
-    and is not a coroutine.
-    """
-    _model()
 async def warm_up() -> None:
     """Load the model ahead of the first call. Never raises."""
     try:
