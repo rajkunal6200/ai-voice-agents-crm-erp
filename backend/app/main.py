@@ -75,7 +75,7 @@ def _dashboard_auth_error(request: Request, status_code: int, detail: str) -> JS
 
 
 def _set_dashboard_session_cookie(response: Response, token: str) -> None:
-    """Set a secure session cookie for the dashboard's API requests."""
+    """Set a partitioned cookie for cross-site dashboard-to-API requests."""
     secure = settings.environment not in {"development", "local"}
     response.set_cookie(
         "agent_dashboard_session",
@@ -83,12 +83,29 @@ def _set_dashboard_session_cookie(response: Response, token: str) -> None:
         max_age=max(3600, min(settings.dashboard_session_hours, 168) * 3600),
         httponly=True,
         secure=secure,
-        # The Render dashboard and API are sibling subdomains, so Lax cookies
-        # work for their cross-origin but same-site requests. Avoids requiring
-        # Starlette's newer, optional CHIPS ``partitioned`` argument.
-        samesite="lax",
+        # The Render dashboard and API are treated as separate sites by
+        # browsers. CHIPS keeps this credential scoped to this dashboard while
+        # allowing credentialed API requests when third-party cookies are
+        # blocked. Add the attribute manually: Starlette only supports its
+        # ``partitioned`` argument on Python 3.14+, while Render runs 3.12.
+        samesite="none" if secure else "lax",
         path="/api",
     )
+    if secure:
+        response.headers["set-cookie"] = f"{response.headers['set-cookie']}; Partitioned"
+
+
+def _delete_dashboard_session_cookie(response: Response) -> None:
+    secure = settings.environment not in {"development", "local"}
+    response.delete_cookie(
+        "agent_dashboard_session",
+        path="/api",
+        httponly=True,
+        secure=secure,
+        samesite="none" if secure else "lax",
+    )
+    if secure:
+        response.headers["set-cookie"] = f"{response.headers['set-cookie']}; Partitioned"
 async def _reminder_loop() -> None:
     while True:
         try:
@@ -452,7 +469,7 @@ async def logout(request: Request) -> Response:
         return JSONResponse(status_code=403, content={"detail": "Request origin denied"})
     await auth.revoke_session(request.cookies.get("agent_dashboard_session"))
     response = JSONResponse(content={"status": "signed_out"})
-    response.delete_cookie("agent_dashboard_session", path="/api", httponly=True, samesite="lax")
+    _delete_dashboard_session_cookie(response)
     return response
 @app.post("/api/auth/password")
 async def change_dashboard_password(
