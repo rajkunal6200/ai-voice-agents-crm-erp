@@ -84,10 +84,11 @@ For local development, Gmail delivery uses `GMAIL_SMTP_USER` and
 `GMAIL_APP_PASSWORD` (a Google App Password; 2-Step Verification must be
 enabled). Render Free blocks outbound SMTP, so configure Resend there with
 `RESEND_API_KEY` and `RESEND_FROM_EMAIL` from a verified sender domain, or use
-`NOTIFICATION_EMAIL_API_URL` for an HTTPS email bridge. The email bridge takes
-priority over Resend, which takes priority over Gmail SMTP. Restart the API
-after changing `backend/.env`, then open `/signup` and request a code. Codes
-expire after ten minutes. See
+the [Google Apps Script HTTPS bridge](docs/GOOGLE_APPS_SCRIPT_EMAIL_BRIDGE.md)
+with `NOTIFICATION_EMAIL_API_URL` and `NOTIFICATION_EMAIL_API_TOKEN` on Render
+Free. The email bridge takes priority over Resend, which takes priority over
+Gmail SMTP. Restart the API after changing `backend/.env`, then open `/signup`
+and request a code. Codes expire after ten minutes. See
 [Backend setup](backend/README.md#dashboard-sign-up) for details.
 
 If you want sample call history in the `default` workspace, run

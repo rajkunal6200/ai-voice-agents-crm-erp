@@ -68,8 +68,14 @@ Choose one email delivery option:
   use HTTPS, so they work on Render Free. For a small app, Resend's current
   Free plan includes 3,000 transactional emails per month and a 100-per-day
   limit; check its current [pricing](https://resend.com/pricing).
-- **Email bridge:** Set `NOTIFICATION_EMAIL_API_URL` to your HTTPS delivery
-  endpoint. This takes priority over Resend and Gmail SMTP.
+- **Google Apps Script email bridge (Render Free, no custom domain):** Follow
+  [the setup guide](../docs/GOOGLE_APPS_SCRIPT_EMAIL_BRIDGE.md), then set
+  `NOTIFICATION_EMAIL_API_URL` and `NOTIFICATION_EMAIL_API_TOKEN` in Render.
+  The shared token protects the public Apps Script endpoint. This takes
+  priority over Resend and Gmail SMTP.
+- **Other email bridge:** Set `NOTIFICATION_EMAIL_API_URL` to your HTTPS
+  delivery endpoint. If `NOTIFICATION_EMAIL_API_TOKEN` is set, the endpoint
+  must validate `bridge_token` and return JSON `{ "accepted": true }`.
 - **Gmail SMTP (local or paid hosting):** Set `GMAIL_SMTP_USER` to the sender
   address and `GMAIL_APP_PASSWORD` to a Google App Password with spaces
   removed. The defaults are `GMAIL_SMTP_HOST=smtp.gmail.com` and

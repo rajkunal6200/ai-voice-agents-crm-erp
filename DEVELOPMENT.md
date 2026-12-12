@@ -31,8 +31,10 @@ The root `.env.example` is the sanitized template; `backend/.env` is ignored by
 Git and holds local credentials. To exercise `/signup`, configure a random
 `DASHBOARD_OTP_SECRET` and an email delivery provider, then restart the API.
 For local development, Gmail SMTP works with `GMAIL_SMTP_USER` and
-`GMAIL_APP_PASSWORD`. Render Free blocks outbound SMTP, so use Resend with
-`RESEND_API_KEY` and `RESEND_FROM_EMAIL`, or configure `NOTIFICATION_EMAIL_API_URL`.
+`GMAIL_APP_PASSWORD`. Render Free blocks outbound SMTP. Without a custom
+domain, use the [Google Apps Script HTTPS bridge](docs/GOOGLE_APPS_SCRIPT_EMAIL_BRIDGE.md)
+with `NOTIFICATION_EMAIL_API_URL` and `NOTIFICATION_EMAIL_API_TOKEN`. Resend is
+another option when you have a verified sending domain.
 Generate a 64-character OTP secret with
 `python -c "import secrets; print(secrets.token_hex(32))"`. Gmail needs a Google
 App Password and 2-Step Verification. See

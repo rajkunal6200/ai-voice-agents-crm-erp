@@ -69,17 +69,24 @@ async def _send_signup_otp(recipient: str, code: str) -> None:
         "If you did not request this code, you can ignore this email."
     )
     if settings.notification_email_api_url.strip():
-        async with httpx.AsyncClient(timeout=10) as client:
+        bridge_payload: dict[str, str] = {
+            "company_id": "signup",
+            "to": recipient,
+            "subject": subject,
+            "body": body,
+        }
+        if settings.notification_email_api_token.strip():
+            bridge_payload["bridge_token"] = settings.notification_email_api_token.strip()
+        async with httpx.AsyncClient(timeout=10, follow_redirects=True) as client:
             response = await client.post(
                 settings.notification_email_api_url,
-                json={
-                    "company_id": "signup",
-                    "to": recipient,
-                    "subject": subject,
-                    "body": body,
-                },
+                json=bridge_payload,
             )
             response.raise_for_status()
+            if settings.notification_email_api_token.strip():
+                result = response.json()
+                if not isinstance(result, dict) or result.get("accepted") is not True:
+                    raise RuntimeError("Email bridge did not accept the message")
         return
     if settings.resend_api_key.strip() and settings.resend_from_email.strip():
         async with httpx.AsyncClient(timeout=10) as client:

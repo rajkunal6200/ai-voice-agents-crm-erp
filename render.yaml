@@ -26,6 +26,10 @@ services:
         sync: false
       - key: RESEND_FROM_EMAIL
         sync: false
+      - key: NOTIFICATION_EMAIL_API_URL
+        sync: false
+      - key: NOTIFICATION_EMAIL_API_TOKEN
+        sync: false
       - key: APPOINTMENT_LINK_SECRET
         generateValue: true
       - key: DASHBOARD_ALLOWED_ORIGINS

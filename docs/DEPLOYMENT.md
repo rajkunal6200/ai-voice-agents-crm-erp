@@ -22,8 +22,12 @@ outbound SMTP on ports 25, 465, and 587, so Gmail SMTP does not work on this
 Blueprint. To keep the service on Free, create a Resend API key, verify a
 sender domain, and set `RESEND_API_KEY` plus `RESEND_FROM_EMAIL` in the API
 service's Environment page. The Blueprint lists these as dashboard-managed
-values; add them manually to an existing service. Alternatively, point
-`NOTIFICATION_EMAIL_API_URL` at an HTTPS email bridge. On local development or
+values; add them manually to an existing service. Without a custom domain,
+use the [Google Apps Script HTTPS bridge](GOOGLE_APPS_SCRIPT_EMAIL_BRIDGE.md)
+and configure `NOTIFICATION_EMAIL_API_URL` plus `NOTIFICATION_EMAIL_API_TOKEN`.
+Other HTTPS bridges can use the same settings; with a token configured, the
+bridge must validate `bridge_token` and return JSON `{ "accepted": true }`.
+On local development or
 paid Render services, Gmail SMTP can use `GMAIL_SMTP_USER`,
 `GMAIL_APP_PASSWORD`, and the default `GMAIL_SMTP_HOST=smtp.gmail.com`,
 `GMAIL_SMTP_PORT=587`. After saving the

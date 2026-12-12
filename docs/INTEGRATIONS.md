@@ -33,11 +33,14 @@ hexadecimal characters, generated with:
 python -c "import secrets; print(secrets.token_hex(32))"
 ```
 
-For Render Free, use the Resend HTTPS API: set `RESEND_API_KEY` and
-`RESEND_FROM_EMAIL` to a sender on a domain verified with Resend. Render Free
-blocks outbound SMTP ports 25, 465, and 587. An HTTPS email bridge can instead
-be configured with `NOTIFICATION_EMAIL_API_URL`. The bridge takes priority
-over Resend; Resend takes priority over Gmail SMTP. Gmail SMTP uses
+For Render Free, use the Resend HTTPS API with a sender on a domain verified
+with Resend, or use the [Google Apps Script HTTPS bridge](GOOGLE_APPS_SCRIPT_EMAIL_BRIDGE.md)
+if you do not own a domain. Configure `NOTIFICATION_EMAIL_API_URL` and
+`NOTIFICATION_EMAIL_API_TOKEN` for the Apps Script bridge. Render Free blocks
+outbound SMTP ports 25, 465, and 587. Generic HTTPS email bridges can also use
+`NOTIFICATION_EMAIL_API_URL`; when the token is set they must validate
+`bridge_token` and return JSON `{ "accepted": true }`. The bridge takes
+priority over Resend; Resend takes priority over Gmail SMTP. Gmail SMTP uses
 `GMAIL_SMTP_USER` and `GMAIL_APP_PASSWORD` (a Google App Password, not the
 account password) and is suitable for local development or paid Render
 services. Enable 2-Step Verification; its default host and port are
@@ -165,8 +168,10 @@ those credentials in `.env`; do not put them in source control or chat.
 
 Email and SMS can use provider-neutral HTTP bridges configured with
 `NOTIFICATION_EMAIL_API_URL` and `NOTIFICATION_SMS_API_URL`. The API posts JSON
-containing `company_id`, `to`, `subject`, and `body`; any HTTP 2xx response is
-treated as accepted. Queued notifications are retried from the queue when a
+containing `company_id`, `to`, `subject`, and `body`. If
+`NOTIFICATION_EMAIL_API_TOKEN` is configured, it also posts `bridge_token` and
+requires the email endpoint to return JSON `{ "accepted": true }`; otherwise
+any HTTP 2xx response is treated as accepted. Queued notifications are retried from the queue when a
 provider is configured. Failed sends remain visible in the dashboard, where
 an operator can retry them.
 Signup OTP can also use Resend directly through its HTTPS API with

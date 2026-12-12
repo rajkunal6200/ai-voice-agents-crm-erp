@@ -749,17 +749,24 @@ async def dispatch_notification(notification_id: int) -> str:
             )
             provider_id = str((result.get("messages") or [{}])[0].get("id") or "") or None
         elif endpoint:
-            async with httpx.AsyncClient(timeout=10) as client:
+            payload = {
+                "company_id": row["company_id"],
+                "to": row["recipient"],
+                "subject": row["subject"],
+                "body": row["body"],
+            }
+            if channel == "email" and settings.notification_email_api_token.strip():
+                payload["bridge_token"] = settings.notification_email_api_token.strip()
+            async with httpx.AsyncClient(timeout=10, follow_redirects=True) as client:
                 response = await client.post(
                     endpoint,
-                    json={
-                        "company_id": row["company_id"],
-                        "to": row["recipient"],
-                        "subject": row["subject"],
-                        "body": row["body"],
-                    },
+                    json=payload,
                 )
                 response.raise_for_status()
+                if channel == "email" and settings.notification_email_api_token.strip():
+                    result = response.json()
+                    if not isinstance(result, dict) or result.get("accepted") is not True:
+                        raise RuntimeError("Email bridge did not accept the message")
                 provider_id = response.headers.get("x-message-id")
         elif channel == "email" and gmail_smtp_ready():
             await asyncio.to_thread(
