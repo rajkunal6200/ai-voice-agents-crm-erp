@@ -33,12 +33,15 @@ hexadecimal characters, generated with:
 python -c "import secrets; print(secrets.token_hex(32))"
 ```
 
-Configure either `NOTIFICATION_EMAIL_API_URL` or Gmail SMTP. For Gmail, set
-`GMAIL_SMTP_USER` and `GMAIL_APP_PASSWORD`; the latter must be a Google App
-Password, not the account password. Enable 2-Step Verification first. The
-default host and port are `GMAIL_SMTP_HOST=smtp.gmail.com` and
-`GMAIL_SMTP_PORT=587`. If both delivery options are configured, the email
-bridge takes priority. Restart the API after changing environment settings.
+For Render Free, use the Resend HTTPS API: set `RESEND_API_KEY` and
+`RESEND_FROM_EMAIL` to a sender on a domain verified with Resend. Render Free
+blocks outbound SMTP ports 25, 465, and 587. An HTTPS email bridge can instead
+be configured with `NOTIFICATION_EMAIL_API_URL`. The bridge takes priority
+over Resend; Resend takes priority over Gmail SMTP. Gmail SMTP uses
+`GMAIL_SMTP_USER` and `GMAIL_APP_PASSWORD` (a Google App Password, not the
+account password) and is suitable for local development or paid Render
+services. Enable 2-Step Verification; its default host and port are
+`smtp.gmail.com:587`. Restart the API after changing environment settings.
 
 The verification code expires after ten minutes. Requests are rate-limited,
 and responses are generic so the endpoint does not reveal whether an email is
@@ -160,18 +163,18 @@ exchange is a separate check and needs a Meta developer app, test-number ID,
 access token, webhook reachable by Meta, and an allowlisted recipient. Keep
 those credentials in `.env`; do not put them in source control or chat.
 
-Email and SMS use provider-neutral HTTP bridges configured with
+Email and SMS can use provider-neutral HTTP bridges configured with
 `NOTIFICATION_EMAIL_API_URL` and `NOTIFICATION_SMS_API_URL`. The API posts JSON
 containing `company_id`, `to`, `subject`, and `body`; any HTTP 2xx response is
 treated as accepted. Queued notifications are retried from the queue when a
 provider is configured. Failed sends remain visible in the dashboard, where
 an operator can retry them.
-When the email bridge is blank, email can use Gmail SMTP with `GMAIL_SMTP_USER`
-and `GMAIL_APP_PASSWORD` (a Google App Password; 2-Step Verification must be
-enabled). `GMAIL_SMTP_HOST` and `GMAIL_SMTP_PORT` default to
-`smtp.gmail.com:587`. Keep these credentials in the server environment, not in
-the dashboard or source control. The email bridge takes precedence if both
-options are configured.
+Signup OTP can also use Resend directly through its HTTPS API with
+`RESEND_API_KEY` and `RESEND_FROM_EMAIL`. For other notification email, when no
+HTTP bridge is configured, email can use Gmail SMTP with `GMAIL_SMTP_USER` and
+`GMAIL_APP_PASSWORD`. Render Free blocks outbound SMTP ports 25, 465, and 587;
+use an HTTPS API or bridge on that plan. Keep credentials in the server
+environment, not the dashboard or source control.
 
 WhatsApp messages can receive company-scoped knowledge answers, appointment
 slot options, booking confirmations, and follow-up handoffs. Set the company's

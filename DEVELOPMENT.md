@@ -29,10 +29,13 @@ and mocked provider tests.
 
 The root `.env.example` is the sanitized template; `backend/.env` is ignored by
 Git and holds local credentials. To exercise `/signup`, configure a random
-`DASHBOARD_OTP_SECRET` and either `GMAIL_SMTP_USER` plus `GMAIL_APP_PASSWORD`
-or `NOTIFICATION_EMAIL_API_URL`, then restart the API. Generate a 64-character
-OTP secret with `python -c "import secrets; print(secrets.token_hex(32))"`.
-Gmail needs a Google App Password and 2-Step Verification. See
+`DASHBOARD_OTP_SECRET` and an email delivery provider, then restart the API.
+For local development, Gmail SMTP works with `GMAIL_SMTP_USER` and
+`GMAIL_APP_PASSWORD`. Render Free blocks outbound SMTP, so use Resend with
+`RESEND_API_KEY` and `RESEND_FROM_EMAIL`, or configure `NOTIFICATION_EMAIL_API_URL`.
+Generate a 64-character OTP secret with
+`python -c "import secrets; print(secrets.token_hex(32))"`. Gmail needs a Google
+App Password and 2-Step Verification. See
 [Dashboard sign-up](backend/README.md#dashboard-sign-up).
 
 The `seed_erp` and `seed_knowledge` commands are optional local demo data for

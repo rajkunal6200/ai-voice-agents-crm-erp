@@ -22,6 +22,10 @@ services:
         generateValue: true
       - key: DASHBOARD_OTP_SECRET
         generateValue: true
+      - key: RESEND_API_KEY
+        sync: false
+      - key: RESEND_FROM_EMAIL
+        sync: false
       - key: APPOINTMENT_LINK_SECRET
         generateValue: true
       - key: DASHBOARD_ALLOWED_ORIGINS

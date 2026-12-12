@@ -44,6 +44,8 @@ class Settings(BaseSettings):
         default="", alias="NOTIFICATION_EMAIL_API_URL"
     )
     notification_sms_api_url: str = Field(default="", alias="NOTIFICATION_SMS_API_URL")
+    resend_api_key: str = Field(default="", alias="RESEND_API_KEY")
+    resend_from_email: str = Field(default="", alias="RESEND_FROM_EMAIL")
     gmail_smtp_user: str = Field(default="", alias="GMAIL_SMTP_USER")
     gmail_app_password: str = Field(default="", alias="GMAIL_APP_PASSWORD")
     gmail_smtp_host: str = Field(default="smtp.gmail.com", alias="GMAIL_SMTP_HOST")

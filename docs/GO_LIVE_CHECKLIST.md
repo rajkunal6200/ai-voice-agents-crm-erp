@@ -17,10 +17,12 @@ Set `DASHBOARD_BOOTSTRAP_EMAIL` and a private
 `DASHBOARD_BOOTSTRAP_PASSWORD` in `backend/.env`. To enable email signup, set
 `DASHBOARD_OTP_SECRET` to a unique 64-character random value. Generate one with
 `python -c "import secrets; print(secrets.token_hex(32))"`. Then configure
-`NOTIFICATION_EMAIL_API_URL`, or configure Gmail with `GMAIL_SMTP_USER` and a
-Google App Password in `GMAIL_APP_PASSWORD`. Gmail also requires 2-Step
-Verification; its default host and port are `smtp.gmail.com:587`. Save the
-file, then start the backend:
+`NOTIFICATION_EMAIL_API_URL`, or configure Resend with `RESEND_API_KEY` and
+`RESEND_FROM_EMAIL` from a verified sending domain. For local development or
+paid Render services, Gmail SMTP can use `GMAIL_SMTP_USER` and a Google App
+Password in `GMAIL_APP_PASSWORD`; Gmail also requires 2-Step Verification.
+Render Free blocks outbound SMTP ports 25, 465, and 587. Save the file, then
+start the backend:
 
 ```bash
 cd backend
@@ -86,7 +88,7 @@ integrations](INTEGRATIONS.md).
 | Google Calendar | `GOOGLE_CALENDAR_CLIENT_ID`, `GOOGLE_CALENDAR_CLIENT_SECRET`, `GOOGLE_CALENDAR_REFRESH_TOKEN` | Grant `calendar.freebusy` and `calendar.events`, then configure staff calendars in Company setup. |
 | Appointment links | `APPOINTMENT_LINK_SECRET` (at least 32 random characters) and an HTTPS `PUBLIC_API_BASE_URL` | Restart the API. Rotating the secret invalidates existing links. |
 | WhatsApp | `WHATSAPP_VERIFY_TOKEN`, `WHATSAPP_APP_SECRET`, `WHATSAPP_ACCESS_TOKEN` and the Meta phone number ID | Configure the public webhook at `https://<api-host>/api/whatsapp/webhook` and test using an allowlisted recipient. |
-| Email | `NOTIFICATION_EMAIL_API_URL`, or `GMAIL_SMTP_USER` and `GMAIL_APP_PASSWORD` | A Gmail app password requires 2-Step Verification. HTTP 2xx means the bridge accepted the request; verify final delivery separately. |
+| Email | Render Free: `RESEND_API_KEY` and `RESEND_FROM_EMAIL` (verified domain), or `NOTIFICATION_EMAIL_API_URL`; local/paid SMTP: `GMAIL_SMTP_USER` and `GMAIL_APP_PASSWORD` | A Gmail app password requires 2-Step Verification. HTTP 2xx means the API accepted the email; verify final delivery separately. |
 | SMS | `NOTIFICATION_SMS_API_URL` | Connect the provider's delivery endpoint to this HTTP bridge. |
 | Error reporting | `SENTRY_DSN` | Optional; keep blank for local work. |
 

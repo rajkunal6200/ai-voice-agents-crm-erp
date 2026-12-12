@@ -71,7 +71,7 @@ workspaces. The local dashboard works without external provider credentials.
 Live voice and external integrations need their own configuration; see
 [provider setup](docs/INTEGRATIONS.md).
 
-### Enable email sign-up locally
+### Enable email sign-up
 
 In `backend/.env`, set `DASHBOARD_OTP_SECRET` to a unique 64-character random
 value. Generate one with:
@@ -80,14 +80,15 @@ value. Generate one with:
 python -c "import secrets; print(secrets.token_hex(32))"
 ```
 
-For Gmail delivery, set `GMAIL_SMTP_USER` to the sending address and
-`GMAIL_APP_PASSWORD` to a Google App Password with spaces removed. Keep the
-default `GMAIL_SMTP_HOST=smtp.gmail.com` and `GMAIL_SMTP_PORT=587`; Gmail
-2-Step Verification must be enabled. Alternatively, configure
-`NOTIFICATION_EMAIL_API_URL` for an email delivery service. If both delivery
-options are set, the email bridge is used. Restart the API after changing
-`backend/.env`, then open `/signup` and request a code. Codes expire after ten
-minutes. See [Backend setup](backend/README.md#dashboard-sign-up) for details.
+For local development, Gmail delivery uses `GMAIL_SMTP_USER` and
+`GMAIL_APP_PASSWORD` (a Google App Password; 2-Step Verification must be
+enabled). Render Free blocks outbound SMTP, so configure Resend there with
+`RESEND_API_KEY` and `RESEND_FROM_EMAIL` from a verified sender domain, or use
+`NOTIFICATION_EMAIL_API_URL` for an HTTPS email bridge. The email bridge takes
+priority over Resend, which takes priority over Gmail SMTP. Restart the API
+after changing `backend/.env`, then open `/signup` and request a code. Codes
+expire after ten minutes. See
+[Backend setup](backend/README.md#dashboard-sign-up) for details.
 
 If you want sample call history in the `default` workspace, run
 `uv run python -m scripts.seed_demo_call` from `backend/`. It creates synthetic

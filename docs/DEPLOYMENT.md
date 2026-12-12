@@ -17,14 +17,18 @@ New signups receive a new, private workspace with no demo activity. The
 bootstrap owner remains the cross-company administrator.
 
 The Blueprint generates `DASHBOARD_OTP_SECRET` automatically, but sign-up
-email delivery must also be configured on the API service. For Gmail, add
-`GMAIL_SMTP_USER` and a Google App Password in `GMAIL_APP_PASSWORD`; enable
-2-Step Verification for that Google account. The defaults are
-`GMAIL_SMTP_HOST=smtp.gmail.com` and `GMAIL_SMTP_PORT=587`. Alternatively, set
-`NOTIFICATION_EMAIL_API_URL` to an email delivery bridge; it takes priority if
-both options are configured. After saving the settings, redeploy or restart
-the API, then verify the flow from `/signup` using an inbox you can access.
-Health checks do not test email delivery.
+email delivery must also be configured on the API service. Render Free blocks
+outbound SMTP on ports 25, 465, and 587, so Gmail SMTP does not work on this
+Blueprint. To keep the service on Free, create a Resend API key, verify a
+sender domain, and set `RESEND_API_KEY` plus `RESEND_FROM_EMAIL` in the API
+service's Environment page. The Blueprint lists these as dashboard-managed
+values; add them manually to an existing service. Alternatively, point
+`NOTIFICATION_EMAIL_API_URL` at an HTTPS email bridge. On local development or
+paid Render services, Gmail SMTP can use `GMAIL_SMTP_USER`,
+`GMAIL_APP_PASSWORD`, and the default `GMAIL_SMTP_HOST=smtp.gmail.com`,
+`GMAIL_SMTP_PORT=587`. After saving the
+settings, redeploy or restart the API, then verify `/signup` using an inbox you
+can access. Health checks do not test email delivery.
 
 ## Free-plan limits
 

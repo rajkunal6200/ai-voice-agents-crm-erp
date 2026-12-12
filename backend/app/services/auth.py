@@ -18,10 +18,12 @@ from sqlalchemy import text
 from app.config import settings
 from app.db import execute, execute_returning, fetch_all, fetch_one, transaction
 from app.errors import ValidationError
+from app.observability.logging import get_logger
 
 PASSWORD_ITERATIONS = 310_000
 ROLES = {"owner", "manager", "support", "auditor"}
 SIGNUP_OTP_MAX_ATTEMPTS = 5
+log = get_logger(__name__)
 
 
 class SignupUnavailableError(RuntimeError):
@@ -79,6 +81,22 @@ async def _send_signup_otp(recipient: str, code: str) -> None:
             )
             response.raise_for_status()
         return
+    if settings.resend_api_key.strip() and settings.resend_from_email.strip():
+        async with httpx.AsyncClient(timeout=10) as client:
+            response = await client.post(
+                "https://api.resend.com/emails",
+                headers={
+                    "Authorization": f"Bearer {settings.resend_api_key.strip()}"
+                },
+                json={
+                    "from": settings.resend_from_email.strip(),
+                    "to": [recipient],
+                    "subject": subject,
+                    "text": body,
+                },
+            )
+            response.raise_for_status()
+        return
     await asyncio.to_thread(_send_signup_otp_sync, recipient, code)
 
 
@@ -110,16 +128,19 @@ async def _signup_rate_allowed(bucket: str, limit: int) -> bool:
 async def request_signup_otp(*, email: str, client_ip: str) -> str:
     """Send a verification code, returning a generic accepted/throttled state."""
     normalized_email = _normalize_email(email)
+    http_email_configured = bool(settings.notification_email_api_url.strip()) or bool(
+        settings.resend_api_key.strip() and settings.resend_from_email.strip()
+    )
+    gmail_configured = bool(
+        settings.gmail_smtp_user.strip() and settings.gmail_app_password.strip()
+    )
     if len(settings.dashboard_otp_secret) < 32 or (
-        not settings.notification_email_api_url.strip()
-        and (
-            not settings.gmail_smtp_user.strip()
-            or not settings.gmail_app_password.strip()
-        )
+        not http_email_configured and not gmail_configured
     ):
         raise SignupUnavailableError(
             "Email sign-up is not configured. Set DASHBOARD_OTP_SECRET, "
-            "NOTIFICATION_EMAIL_API_URL or Gmail SMTP credentials."
+            "NOTIFICATION_EMAIL_API_URL, RESEND_API_KEY and RESEND_FROM_EMAIL, "
+            "or Gmail SMTP credentials."
         )
 
     # Keep only a digest of the client address in the rate-limit table.
@@ -146,6 +167,13 @@ async def request_signup_otp(*, email: str, client_ip: str) -> str:
 
     code = f"{secrets.randbelow(1_000_000):06d}"
     code_hash = _otp_hash(normalized_email, code)
+    delivery_provider = (
+        "email_bridge"
+        if settings.notification_email_api_url.strip()
+        else "resend"
+        if settings.resend_api_key.strip() and settings.resend_from_email.strip()
+        else "smtp"
+    )
     rows = await execute_returning(
         """INSERT INTO dashboard_signup_otps
                (email, code_hash, attempts, expires_at, last_sent_at)
@@ -167,6 +195,16 @@ async def request_signup_otp(*, email: str, client_ip: str) -> str:
     try:
         await _send_signup_otp(normalized_email, code)
     except Exception as exc:
+        log.error(
+            "signup_otp_delivery_failed",
+            provider=delivery_provider,
+            error_type=type(exc).__name__,
+            status_code=(
+                exc.response.status_code
+                if isinstance(exc, httpx.HTTPStatusError)
+                else None
+            ),
+        )
         await execute(
             "DELETE FROM dashboard_signup_otps WHERE email=:email AND code_hash=:code_hash",
             email=normalized_email,

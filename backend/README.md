@@ -63,13 +63,20 @@ python -c "import secrets; print(secrets.token_hex(32))"
 
 Choose one email delivery option:
 
-- **Gmail SMTP:** Set `GMAIL_SMTP_USER` to the sender address and
-  `GMAIL_APP_PASSWORD` to a Google App Password with spaces removed. The
-  defaults are `GMAIL_SMTP_HOST=smtp.gmail.com` and `GMAIL_SMTP_PORT=587`.
-  Enable 2-Step Verification on the Google account before creating its App
-  Password; a regular account password will not work.
-- **Email bridge:** Set `NOTIFICATION_EMAIL_API_URL` to the delivery endpoint.
-  When this is set, it takes priority over Gmail SMTP.
+- **Resend HTTPS API (Render Free):** Set `RESEND_API_KEY` and
+  `RESEND_FROM_EMAIL` to a sender on a domain verified with Resend. Requests
+  use HTTPS, so they work on Render Free. For a small app, Resend's current
+  Free plan includes 3,000 transactional emails per month and a 100-per-day
+  limit; check its current [pricing](https://resend.com/pricing).
+- **Email bridge:** Set `NOTIFICATION_EMAIL_API_URL` to your HTTPS delivery
+  endpoint. This takes priority over Resend and Gmail SMTP.
+- **Gmail SMTP (local or paid hosting):** Set `GMAIL_SMTP_USER` to the sender
+  address and `GMAIL_APP_PASSWORD` to a Google App Password with spaces
+  removed. The defaults are `GMAIL_SMTP_HOST=smtp.gmail.com` and
+  `GMAIL_SMTP_PORT=587`. Enable 2-Step Verification on the Google account
+  before creating its App Password; a regular account password will not work.
+  Render Free blocks SMTP ports 25, 465, and 587, so Gmail SMTP will not send
+  from a Free web service.
 
 Restart the API after changing `backend/.env`. Open the dashboard's `/signup`
 page, enter an email address, and choose **Email me a code**. Codes expire
