@@ -58,6 +58,8 @@ async def test_login_sets_http_only_cookie_and_logout_revokes_it() -> None:
             cookie = response.cookies.get("agent_dashboard_session")
             assert cookie
             assert "httponly" in response.headers["set-cookie"].lower()
+            assert "samesite=lax" in response.headers["set-cookie"].lower()
+            assert "partitioned" not in response.headers["set-cookie"].lower()
             client.cookies.set("agent_dashboard_session", cookie)
             assert (await client.get("/api/auth/me")).json()["email"] == user["email"]
 

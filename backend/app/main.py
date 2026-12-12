@@ -75,7 +75,7 @@ def _dashboard_auth_error(request: Request, status_code: int, detail: str) -> JS
 
 
 def _set_dashboard_session_cookie(response: Response, token: str) -> None:
-    """Set a secure partitioned cookie for the separate Render dashboard/API sites."""
+    """Set a secure session cookie for the dashboard's API requests."""
     secure = settings.environment not in {"development", "local"}
     response.set_cookie(
         "agent_dashboard_session",
@@ -83,8 +83,10 @@ def _set_dashboard_session_cookie(response: Response, token: str) -> None:
         max_age=max(3600, min(settings.dashboard_session_hours, 168) * 3600),
         httponly=True,
         secure=secure,
-        samesite="none" if secure else "lax",
-        partitioned=secure,
+        # The Render dashboard and API are sibling subdomains, so Lax cookies
+        # work for their cross-origin but same-site requests. Avoids requiring
+        # Starlette's newer, optional CHIPS ``partitioned`` argument.
+        samesite="lax",
         path="/api",
     )
 async def _reminder_loop() -> None:
