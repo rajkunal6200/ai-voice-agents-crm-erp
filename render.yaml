@@ -87,6 +87,8 @@ services:
           envVarKey: LIVEKIT_API_SECRET
       - key: ENVIRONMENT
         value: production
+      - key: AGENT_JOB_EXECUTOR
+        value: thread
       - key: LOG_JSON
         value: "true"
   - type: web

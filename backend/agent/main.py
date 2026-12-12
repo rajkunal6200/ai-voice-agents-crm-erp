@@ -43,10 +43,17 @@ load_dotenv()
 configure_logging()
 init_error_reporting()
 log = get_logger(__name__)
+executor_name = os.environ.get("AGENT_JOB_EXECUTOR", "process").strip().lower()
+try:
+    job_executor_type = agents.JobExecutorType(executor_name)
+except ValueError as exc:
+    raise ValueError("AGENT_JOB_EXECUTOR must be 'process' or 'thread'") from exc
 server = AgentServer(
-    # Render's free worker has a short LiveKit subprocess startup deadline.
-    # Keep child initialization light: the local knowledge embedding model is
-    # loaded lazily only if a caller asks a question that needs document search.
+    # Render Free has only 512 MB for the entire service. Running the job in a
+    # thread avoids a second Python interpreter for the LiveKit session; the
+    # job is I/O-bound (LiveKit inference and database calls), so it does not
+    # need a separate process. Local development keeps the process default.
+    job_executor_type=job_executor_type,
     port=int(os.environ.get("PORT", "8081")),
     num_idle_processes=0,
 )
