@@ -61,6 +61,32 @@ def _allowed_dashboard_origin(origin: str | None) -> bool:
         if item.strip()
     }
     return origin in allowed
+
+
+def _dashboard_auth_error(request: Request, status_code: int, detail: str) -> JSONResponse:
+    """Keep auth errors readable to the allowlisted cross-origin dashboard."""
+    response = JSONResponse(status_code=status_code, content={"detail": detail})
+    origin = request.headers.get("origin")
+    if _allowed_dashboard_origin(origin):
+        response.headers["Access-Control-Allow-Origin"] = cast(str, origin)
+        response.headers["Access-Control-Allow-Credentials"] = "true"
+        response.headers.add_vary_header("Origin")
+    return response
+
+
+def _set_dashboard_session_cookie(response: Response, token: str) -> None:
+    """Set a secure partitioned cookie for the separate Render dashboard/API sites."""
+    secure = settings.environment not in {"development", "local"}
+    response.set_cookie(
+        "agent_dashboard_session",
+        token,
+        max_age=max(3600, min(settings.dashboard_session_hours, 168) * 3600),
+        httponly=True,
+        secure=secure,
+        samesite="none" if secure else "lax",
+        partitioned=secure,
+        path="/api",
+    )
 async def _reminder_loop() -> None:
     while True:
         try:
@@ -268,7 +294,7 @@ async def dashboard_authentication(
         return response
     actor = await auth.session_user(request.cookies.get("agent_dashboard_session"))
     if actor is None:
-        return JSONResponse(status_code=401, content={"detail": "Sign in required"})
+        return _dashboard_auth_error(request, 401, "Sign in required")
     role = str(actor["role"])
     segments = path.strip("/").split("/")
     scoped_path_company = (
@@ -283,11 +309,11 @@ async def dashboard_authentication(
             or "default"
         )
         if path != "/api/companies" and requested_company != actor["company_id"]:
-            return JSONResponse(status_code=403, content={"detail": "Company access denied"})
+            return _dashboard_auth_error(request, 403, "Company access denied")
     if request.method in {"POST", "PUT", "PATCH", "DELETE"}:
         origin = request.headers.get("origin")
         if not _allowed_dashboard_origin(origin):
-            return JSONResponse(status_code=403, content={"detail": "Request origin denied"})
+            return _dashboard_auth_error(request, 403, "Request origin denied")
         if path == "/api/auth/password":
             allowed = True
         elif path.startswith("/api/auth/users"):
@@ -305,11 +331,11 @@ async def dashboard_authentication(
         else:
             allowed = role in {"owner", "manager"}
         if not allowed:
-            return JSONResponse(
-                status_code=403, content={"detail": "Role does not allow this action"}
+            return _dashboard_auth_error(
+                request, 403, "Role does not allow this action"
             )
     if path.startswith("/api/auth/users") and role not in {"owner", "manager"}:
-        return JSONResponse(status_code=403, content={"detail": "Manager role required"})
+        return _dashboard_auth_error(request, 403, "Manager role required")
     request.state.actor = actor
     response = await call_next(request)
     if path.startswith("/api/auth/"):
@@ -363,15 +389,7 @@ async def login(request: Request, payload: dict[str, Any]) -> Response:
         return JSONResponse(status_code=401, content={"detail": "Email or password is incorrect"})
     token = await auth.create_session(int(actor["id"]))
     response = JSONResponse(content={"user": actor})
-    response.set_cookie(
-        "agent_dashboard_session",
-        token,
-        max_age=max(3600, min(settings.dashboard_session_hours, 168) * 3600),
-        httponly=True,
-        secure=settings.environment not in {"development", "local"},
-        samesite="lax",
-        path="/api",
-    )
+    _set_dashboard_session_cookie(response, token)
     return response
 
 
@@ -419,15 +437,7 @@ async def signup(request: Request, payload: dict[str, Any]) -> Response:
         )
     token = await auth.create_session(int(actor["id"]))
     response = JSONResponse(content={"user": actor})
-    response.set_cookie(
-        "agent_dashboard_session",
-        token,
-        max_age=max(3600, min(settings.dashboard_session_hours, 168) * 3600),
-        httponly=True,
-        secure=settings.environment not in {"development", "local"},
-        samesite="lax",
-        path="/api",
-    )
+    _set_dashboard_session_cookie(response, token)
     return response
 
 
